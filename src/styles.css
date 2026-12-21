@@ -296,7 +296,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .overlay-menu-check { width: 14px; margin-left: auto; padding-left: var(--s2); box-sizing: content-box; }
 .overlay-context-menu .overlay-menu-check svg { color: var(--accent); }
 /* No outline: the fill is darker than dark apps. The shadow must fit in PILL_ROOM. */
-.pill { --grow: 280ms cubic-bezier(.22, 1.12, .36, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; background: var(--bar-fill); box-shadow: 0 1px 6px #0006; transition: width var(--grow), height var(--grow), transform var(--quick) var(--ease), rotate var(--calm) var(--ease), translate 150ms linear, opacity var(--quick); }
+.pill { --grow: 280ms cubic-bezier(.22, 1.12, .36, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; background: var(--bar-fill); box-shadow: 0 1px 6px #0006; transition: width var(--grow), height var(--grow), transform var(--quick) var(--ease), rotate var(--calm) var(--ease), translate 150ms linear, opacity 60ms; }
 .pill:not(.open, .dragging):active { transform: scale(.96); }
 .pill button:disabled { pointer-events: none; }
 /* Dragged: only the dots, orange while the microphone is on. It turns before it reaches the side. */
