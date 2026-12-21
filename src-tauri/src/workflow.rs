@@ -488,6 +488,66 @@ fn process_file(
     result
 }
 
+static REWRITE_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn cancel_rewrite() {
+    REWRITE_CANCELLED.store(true, Ordering::Release);
+}
+
+/// Improves or translates text that is selected in Scratchpad. Nothing is saved here.
+pub(super) async fn rewrite_text(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    text: String,
+    translate: bool,
+) -> Result<String, String> {
+    if text.trim().is_empty() || text.chars().count() > 4000 {
+        return Err("Select up to 4,000 characters.".into());
+    }
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut settings = manager.storage.get_settings()?;
+        if translate {
+            if settings.translation == "off" {
+                return Err("Choose a translation language first.".into());
+            }
+            if let Some(path) = crate::model_config::preferred_translation_model(&settings) {
+                settings.text_model_path = Some(path);
+            }
+        }
+        {
+            // A dictation and this share the graphics card, so only one runs at a time.
+            let _lock = manager.controls.lock().map_err(|e| e.to_string())?;
+            let phase = manager.snapshot.lock().map_err(|e| e.to_string())?.phase;
+            if !matches!(
+                phase,
+                Phase::Idle | Phase::Completed | Phase::Error | Phase::Cancelled
+            ) || manager.worker_running.swap(true, Ordering::AcqRel)
+            {
+                return Err("Finish the current dictation first.".into());
+            }
+        }
+        REWRITE_CANCELLED.store(false, Ordering::Release);
+        streaming::release_warm_server();
+        let result = (|| {
+            LlamaServer::start(&settings, &REWRITE_CANCELLED)?.rewrite(
+                &text,
+                &REWRITE_CANCELLED,
+                |chunk| {
+                    if translate {
+                        prompt::translate(chunk, &settings.translation)
+                    } else {
+                        prompt::edit(chunk, prompt::IMPROVE)
+                    }
+                },
+            )
+        })();
+        manager.worker_running.store(false, Ordering::Release);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub(super) async fn import_audio(
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<DictationManager>>,

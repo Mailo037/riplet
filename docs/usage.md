@@ -37,7 +37,7 @@ Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter se
 
 - **Dictionary → Words** pairs spoken phrases with preferred spellings.
 - **Dictionary → Snippets** stores exact text up to 10,000 characters. Say the trigger alone, for example “my signature”. Links and line breaks stay intact.
-- **Scratchpad** saves drafts automatically. Dictated words appear at the cursor while you speak. Copy everything with one click, or clear the page and undo it within a few seconds. Pin it to keep it above other windows. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
+- **Scratchpad** keeps your notes and saves them as you write. Open the list to switch or search (**Ctrl+F**), and press **+** or **Ctrl+N** for a new note. A deleted note can be brought back for a few seconds. Dictated words appear at the cursor while you speak. Select text and choose **Improve** to correct and smooth it. With **Translate to** turned on in Settings, you can translate the selection too. Both run on your PC and can be undone. Pin the window to keep it above others. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
 
 ## Review and recover text
 

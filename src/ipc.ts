@@ -37,6 +37,12 @@ export interface HomeHistory {
   counts: [date: string, words: number][];
 }
 
+export interface Note {
+  id: number;
+  title: string;
+  updated_at: string;
+}
+
 export interface DictionaryEntry {
   id: number;
   phrase: string;
@@ -152,8 +158,12 @@ export const api = {
   reprocessHistory: (id: number) => invoke<void>('reprocess_history', { id }),
   listRecoverable: () => invoke<RecoverableRecording[]>('list_recoverable_recordings'),
   retryRecording: (name: string) => invoke<void>('retry_recording', { name }),
-  getScratchpad: () => invoke<string>('get_scratchpad'),
-  saveScratchpad: (content: string) => invoke<void>('save_scratchpad', { content }),
+  listNotes: (query: string) => invoke<Note[]>('list_notes', { query }),
+  getNote: (id: number) => invoke<string>('get_note', { id }),
+  saveNote: (id: number | null, content: string) => invoke<number>('save_note', { id, content }),
+  deleteNote: (id: number) => invoke<void>('delete_note', { id }),
+  rewriteText: (text: string, translate: boolean) => invoke<string>('rewrite_text', { text, translate }),
+  cancelRewrite: () => invoke<void>('cancel_rewrite'),
   openScratchpad: () => invoke<void>('open_scratchpad'),
   listDictionary: () => invoke<DictionaryEntry[]>('list_dictionary'),
   upsertDictionary: (phrase: string, replacement: string) =>

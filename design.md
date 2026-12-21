@@ -32,6 +32,8 @@ Build pages from these. If something is missing, add a prop, not a copy.
 ## Scratchpad
 Scratchpad is a sheet of its own, not a page of the main window. No logo, no title, no cards.
 - **Photo**: it fills the window. It is sharp while the sheet is empty and blurs away as soon as there is text. An empty sheet is dark in both themes, a written one follows the theme.
-- **Words**: they appear at the cursor in italics while you speak, blur while Riplet works and come back sharp in their final form.
-- **Bar**: one bar with the orange button in the middle. Its neighbours change with it: copy and clear, or pause and cancel. Alone, the button has no bar behind it.
-- **Messages**: one at a time, above the bar. Only problems of a dictation that began in this window are shown.
+- **Words**: they appear at the cursor in italics while you speak, blur while Riplet works and come back sharp in their final form. Improved and translated text does the same.
+- **Bar**: one bar with the orange button in the middle. Its neighbours change with it: copy and delete, or pause and cancel. Alone, the button has no bar behind it.
+- **Above the bar**: one thing at a time, either a message or what can be done with the selected text. Only problems of a dictation that began in this window are shown.
+- **Notes**: the list lies on the blurred photo and replaces the sheet. In a wide window both fit next to each other.
+- **Smoothness**: never blur or fade the whole window live. The blurred photo is a small file, and only its opacity changes.

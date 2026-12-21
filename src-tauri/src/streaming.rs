@@ -184,15 +184,19 @@ fn run(
     feed: AudioFeed,
     stop: &AtomicBool,
     cancelled: &AtomicBool,
-    partial: impl FnMut(String),
+    mut partial: impl FnMut(String),
 ) -> Result<String, String> {
+    let model = settings
+        .speech_model_path
+        .as_deref()
+        .ok_or("Set up the speech model in Settings first.")?;
     let (text, mut lease) = transcribe(
-        || open_session(&settings, cancelled),
+        || open_session(&settings, model, cancelled),
         &settings,
         &feed,
         stop,
         cancelled,
-        partial,
+        |text| partial(text),
     )?;
     // Only an engine that finished its work is worth keeping.
     lease.warm_minutes = settings.warm_minutes;
@@ -262,12 +266,9 @@ fn transcribe<L>(
 
 fn open_session(
     settings: &Settings,
+    model: &str,
     cancelled: &AtomicBool,
 ) -> Result<(Socket, ServerLease), Failure> {
-    let model = settings
-        .speech_model_path
-        .as_deref()
-        .ok_or("Set up the speech model in Settings first.")?;
     let mut lease = acquire_server(settings, model, cancelled)?;
     let server = lease
         .server

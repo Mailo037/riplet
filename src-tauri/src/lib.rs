@@ -1091,16 +1091,44 @@ fn delete_snippet(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Re
 }
 
 #[tauri::command]
-fn get_scratchpad(state: tauri::State<'_, Arc<DictationManager>>) -> Result<String, String> {
-    state.storage.get_scratchpad()
+fn list_notes(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    query: String,
+) -> Result<Vec<storage::Note>, String> {
+    state.storage.list_notes(&query)
 }
 
 #[tauri::command]
-fn save_scratchpad(
+fn get_note(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Result<String, String> {
+    state.storage.get_note(id)
+}
+
+#[tauri::command]
+fn save_note(
     state: tauri::State<'_, Arc<DictationManager>>,
+    id: Option<i64>,
     content: String,
-) -> Result<(), String> {
-    state.storage.save_scratchpad(&content)
+) -> Result<i64, String> {
+    state.storage.save_note(id, &content)
+}
+
+#[tauri::command]
+fn delete_note(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Result<(), String> {
+    state.storage.delete_note(id)
+}
+
+#[tauri::command]
+async fn rewrite_text(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    text: String,
+    translate: bool,
+) -> Result<String, String> {
+    workflow::rewrite_text(state, text, translate).await
+}
+
+#[tauri::command]
+fn cancel_rewrite() {
+    workflow::cancel_rewrite();
 }
 
 fn create_window(
@@ -1397,8 +1425,12 @@ pub fn run() {
             edit_history,
             get_history_audio,
             list_models,
-            get_scratchpad,
-            save_scratchpad,
+            list_notes,
+            get_note,
+            save_note,
+            delete_note,
+            rewrite_text,
+            cancel_rewrite,
             open_scratchpad,
             reprocess_history,
             list_dictionary,

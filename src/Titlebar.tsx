@@ -8,7 +8,7 @@ export function Titlebar({ title, children, leading, notes = false }: { title?: 
   const { toast } = useLayers();
   const [maximized, setMaximized] = useState(false);
   useEffect(() => {
-    if (!desktopAvailable || notes) return;
+    if (!desktopAvailable) return;
     const window = getCurrentWindow();
     let mounted = true;
     let stop: (() => void) | undefined;
@@ -16,7 +16,7 @@ export function Titlebar({ title, children, leading, notes = false }: { title?: 
     update();
     window.onResized(update).then((unlisten) => { if (mounted) stop = unlisten; else unlisten(); }).catch(() => { /* Same. */ });
     return () => { mounted = false; stop?.(); };
-  }, [notes]);
+  }, []);
 
   async function control(action: 'minimize' | 'toggleMaximize' | 'close' | 'hide' | 'startDragging') {
     if (!desktopAvailable) return;
@@ -27,15 +27,13 @@ export function Titlebar({ title, children, leading, notes = false }: { title?: 
     if (event.button !== 0 || (event.target as Element).closest('button')) return;
     // A double click makes the window big; a single press moves it.
     if (event.detail !== 2) void control('startDragging');
-    else if (!notes) void control('toggleMaximize');
+    else void control('toggleMaximize');
   }
   return <header className="titlebar" onMouseDown={drag}>
     {!notes && <><img src="/icon.svg" width={20} height={20} alt="" draggable={false} /><span>{title}</span></>}{leading}<div className="titlebar-actions">{children}</div>
     <div className="window-buttons">
-      {!notes && <>
-        <button type="button" aria-label="Minimize" onClick={() => void control('minimize')}><Icon name="minimize" size={16} /></button>
-        <button type="button" aria-label={maximized ? 'Restore' : 'Maximize'} onClick={() => void control('toggleMaximize')}><Icon name={maximized ? 'restore' : 'maximize'} size={16} /></button>
-      </>}
+      {!notes && <button type="button" aria-label="Minimize" onClick={() => void control('minimize')}><Icon name="minimize" size={16} /></button>}
+      <button type="button" aria-label={maximized ? 'Restore' : 'Maximize'} onClick={() => void control('toggleMaximize')}><Icon name={maximized ? 'restore' : 'maximize'} size={16} /></button>
       <button type="button" aria-label="Close" onClick={() => void control('close')}><Icon name="close" size={16} /></button>
     </div>
   </header>;
