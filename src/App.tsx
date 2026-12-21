@@ -187,10 +187,7 @@ export default function App() {
       <main key={page}><Scroll><div className="page">
         {page === 'home' && <HomePage dictation={dictation} store={store} showCards={showCards} onHideCards={hideCards} onOpen={(next) => { if (next === 'models') { setSection('models'); openPage('settings'); } else openPage(next); }} />}
         {page === 'history' && <HistoryPage dictation={dictation} initialQuery={historyQuery} learnCorrections={store.settings?.learn_corrections ?? !desktopAvailable} />}
-        {page === 'insights' && <InsightsPage dictation={dictation} store={store} onSearchHistory={(word) => { setHistoryQuery(word); setPage('history'); }} onOpen={(next) => {
-          if (next === 'writing' || next === 'models') { setSection(next === 'writing' ? 'appStyles' : next); openPage('settings'); }
-          else openPage(next);
-        }} />}
+        {page === 'insights' && <InsightsPage dictation={dictation} onSearchHistory={(word) => { setHistoryQuery(word); setPage('history'); }} />}
         {page === 'dictionary' && <DictionaryPage showCards={showCards} onHideCards={hideCards} />}
         {page === 'settings' && <SettingsPage appUpdate={appUpdate} canInstall={canImport} section={section} onSection={setSection} store={store} downloads={downloads} theme={theme} onTheme={setTheme} showCards={showCards} onShowCards={changeCards} />}
       </div></Scroll></main>

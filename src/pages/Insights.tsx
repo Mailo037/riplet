@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { demoDictionary, demoInsightsHistory } from '../demoData';
-import type { Dictation, SettingsStore } from '../hooks';
-import { api, desktopAvailable, errorMessage, type DictionaryEntry, type HistoryEntry } from '../ipc';
-import { Button, Empty, Notice, Segments } from '../ui/base';
-import { Icon } from '../ui/Icon';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { demoInsightsHistory } from '../demoData';
+import type { Dictation } from '../hooks';
+import { api, desktopAvailable, errorMessage, type HistoryEntry } from '../ipc';
+import { Button, Notice, Segments } from '../ui/base';
+import { FallingLeaves, Grass, Landscape, LilyPad, Spruce, Stone, StreakPlant, SunRays } from '../ui/Nature';
 import './insights.css';
 
 type Range = '7d' | '30d' | 'all';
@@ -13,6 +13,15 @@ const STOP_WORDS = new Set([
   'the', 'and', 'for', 'that', 'with', 'this', 'you', 'your', 'are', 'from', 'have', 'not', 'but', 'can', 'will', 'all', 'just', 'into', 'our', 'was', 'out', 'make', 'sure', 'also', 'let',
   'und', 'der', 'die', 'das', 'den', 'dem', 'ein', 'eine', 'einen', 'ist', 'sind', 'nicht', 'auch', 'mit', 'für', 'auf', 'von', 'wie', 'wir', 'ich', 'du', 'sie', 'es', 'noch', 'dass', 'bei', 'mal', 'so', 'zu',
 ]);
+
+const DAY_PARTS = [
+  { label: 'in the morning', has: (hour: number) => hour >= 5 && hour < 12 },
+  { label: 'in the afternoon', has: (hour: number) => hour >= 12 && hour < 18 },
+  { label: 'in the evening', has: (hour: number) => hour >= 18 && hour < 23 },
+  { label: 'at night', has: (hour: number) => hour >= 23 || hour < 5 },
+];
+
+const many = (count: number, one: string, more = `${one}s`) => `${count.toLocaleString('en')} ${count === 1 ? one : more}`;
 
 function dayKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -37,29 +46,21 @@ function languageLabel(code: string): string {
 
 export function InsightsPage({
   dictation,
-  store,
   onSearchHistory,
-  onOpen,
 }: {
   dictation: Dictation;
-  store: SettingsStore;
   onSearchHistory: (word: string) => void;
-  onOpen: (page: 'history' | 'dictionary' | 'writing' | 'models') => void;
 }) {
   const [range, setRange] = useState<Range>('30d');
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [dictionary, setDictionary] = useState<DictionaryEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const phase = dictation.snapshot?.phase;
   const settled = !phase || ['idle', 'completed', 'cancelled', 'error'].includes(phase);
 
   const load = useCallback(() => {
     if (!desktopAvailable) return;
-    Promise.all([api.listHistory('', 0, 1000), api.listDictionary()])
-      .then(([rows, words]) => {
-        setEntries(rows);
-        setDictionary(words);
-      })
+    api.listHistory('', 0, 1000)
+      .then(setEntries)
       .catch((cause: unknown) => setError(`Could not load insights: ${errorMessage(cause)}`));
   }, []);
 
@@ -67,15 +68,12 @@ export function InsightsPage({
   useEffect(() => {
     if (!desktopAvailable) return;
     let active = true;
-    const stops: (() => void)[] = [];
-    for (const sub of [api.onHistoryChange, api.onDictionaryChange]) {
-      sub(() => { if (active) load(); }).then((stop) => { if (active) stops.push(stop); else stop(); }).catch(() => {});
-    }
-    return () => { active = false; stops.forEach((s) => s()); };
+    let stop = () => {};
+    api.onHistoryChange(() => { if (active) load(); }).then((off) => { if (active) stop = off; else off(); }).catch(() => {});
+    return () => { active = false; stop(); };
   }, [load]);
 
   const allEntries = entries ?? (desktopAvailable ? [] : demoInsightsHistory);
-  const dictList = dictionary ?? (desktopAvailable ? [] : demoDictionary);
 
   const data = useMemo(() => {
     const today = new Date();
@@ -120,32 +118,23 @@ export function InsightsPage({
 
     // Period metrics (100% directly measured from filtered entries)
     let words = 0;
-    let refined = 0;
-    let withAudio = 0;
     let totalEditsRemoved = 0;
     const activeDaysSet = new Set<string>();
     const periodByDay = new Map<string, { words: number; count: number }>();
     const langCounts = new Map<string, number>();
     const wordFreq = new Map<string, number>();
     const removedFreq = new Map<string, number>();
-    const slots = [
-      { id: 'morning', label: 'Morning', sub: '05–12', count: 0 },
-      { id: 'afternoon', label: 'Afternoon', sub: '12–18', count: 0 },
-      { id: 'evening', label: 'Evening', sub: '18–23', count: 0 },
-      { id: 'night', label: 'Night', sub: '23–05', count: 0 },
-    ];
+    const hours = Array<number>(24).fill(0);
 
     for (const entry of filtered) {
       const clean = entry.final_text || entry.raw_transcript || '';
       const w = countWords(clean);
       words += w;
-      if (entry.has_audio) withAudio++;
 
       const lang = languageLabel(entry.language);
       langCounts.set(lang, (langCounts.get(lang) ?? 0) + 1);
 
       if (entry.final_text && entry.raw_transcript && entry.final_text.trim() !== entry.raw_transcript.trim()) {
-        refined++;
         const finalBag = new Map<string, number>();
         for (const token of wordsOf(entry.final_text)) finalBag.set(token, (finalBag.get(token) ?? 0) + 1);
         for (const token of wordsOf(entry.raw_transcript)) {
@@ -173,18 +162,14 @@ export function InsightsPage({
         existing.count += 1;
         periodByDay.set(key, existing);
 
-        const hour = d.getHours();
-        if (hour >= 5 && hour < 12) slots[0].count++;
-        else if (hour >= 12 && hour < 18) slots[1].count++;
-        else if (hour >= 18 && hour < 23) slots[2].count++;
-        else slots[3].count++;
+        hours[d.getHours()]++;
       }
     }
 
-    // Build real bar chart series: 7 daily bars for 7d, 14 daily bars for 30d, 12 weekly bars for all
-    const bars: { key: string; axis: string; tip: string; words: number; count: number }[] = [];
+    // One tree per day for 7 and 30 days, one per week for the last 12 weeks otherwise.
+    const trees: { key: string; name: string; axis: string; tip: string; words: number }[] = [];
     if (range === '7d' || range === '30d') {
-      const span = range === '7d' ? 7 : 14;
+      const span = range === '7d' ? 7 : 30;
       for (let i = span - 1; i >= 0; i--) {
         const d = new Date(today);
         d.setDate(today.getDate() - i);
@@ -192,16 +177,16 @@ export function InsightsPage({
         const bucket = periodByDay.get(key) ?? { words: 0, count: 0 };
         const axis = range === '7d'
           ? new Intl.DateTimeFormat('en', { weekday: 'short' }).format(d)
-          : i === 0 || i === span - 1 || (i % 4 === 0 && i < span - 2)
+          : i === 0 || i === span - 1 || i === 10 || i === 20
             ? new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(d)
             : '';
         const tipDate = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(d);
-        bars.push({
+        trees.push({
           key,
+          name: tipDate,
           axis,
           tip: `${tipDate} · ${bucket.words.toLocaleString('en')} words · ${bucket.count} ${bucket.count === 1 ? 'dictation' : 'dictations'}`,
           words: bucket.words,
-          count: bucket.count,
         });
       }
     } else {
@@ -223,51 +208,36 @@ export function InsightsPage({
           ? new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(start)
           : '';
         const rangeLabel = `${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(start)}–${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(end)}`;
-        bars.push({
+        trees.push({
           key: dayKey(start),
+          name: rangeLabel,
           axis,
           tip: `${rangeLabel} · ${wWords.toLocaleString('en')} words · ${wCount} ${wCount === 1 ? 'dictation' : 'dictations'}`,
           words: wWords,
-          count: wCount,
         });
       }
     }
 
-    const peakWords = Math.max(1, ...bars.map((b) => b.words));
+    const best = trees.reduce((top, tree) => (tree.words > top.words ? tree : top), trees[0]);
     const sessions = filtered.length;
-    const avgWords = sessions ? Math.round(words / sessions) : 0;
-    const refinedPct = sessions ? Math.round((refined / sessions) * 100) : 0;
-    const languages = [...langCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
+    // Shares are whole numbers. Everything after the first three counts as one stone. The biggest stone lies at the bottom.
+    const byLanguage = [...langCounts.entries()].sort((x, y) => y[1] - x[1]);
+    const shown = byLanguage.length > 4 ? byLanguage.slice(0, 3) : byLanguage;
+    const rest = byLanguage.slice(shown.length).reduce((sum, [, count]) => sum + count, 0);
+    const languages = [...shown, ...(rest ? [['Others', rest] as [string, number]] : [])]
+      .sort((x, y) => y[1] - x[1])
       .map(([label, count]) => ({ label, count, pct: sessions ? Math.round((count / sessions) * 100) : 0 }));
-    const topWords = [...wordFreq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
-    const topRemoved = [...removedFreq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const maxSlot = Math.max(1, ...slots.map((s) => s.count));
+    const topWords = [...wordFreq.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8);
+    const topRemoved = [...removedFreq.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4);
+    const peak = DAY_PARTS
+      .map((part) => ({ ...part, count: hours.reduce((sum, count, hour) => sum + (part.has(hour) ? count : 0), 0) }))
+      .reduce((top, part) => (part.count > top.count ? part : top));
 
-    return {
-      words,
-      sessions,
-      avgWords,
-      withAudio,
-      refined,
-      refinedPct,
-      totalEditsRemoved,
-      activeDays: activeDaysSet.size,
-      streak: hasToday ? streak : 0,
-      bestStreak,
-      bars,
-      peakWords,
-      languages,
-      topWords,
-      topRemoved,
-      slots,
-      maxSlot,
-    };
+    return { words, sessions, totalEditsRemoved, activeDays: activeDaysSet.size, streak, hasToday, bestStreak, trees, best, todayKey, languages, topWords, topRemoved, hours, peak };
   }, [allEntries, range]);
 
-  const appStyleCount = Object.keys(store.settings?.app_styles ?? {}).length;
-  const modelsReady = Boolean(store.ready?.speech && store.ready?.text);
   const loadedEmpty = desktopAvailable && entries !== null && allEntries.length === 0;
+  const mostUsed = data.topWords[0]?.[1] ?? 1;
 
   return (
     <div className="insights">
@@ -288,173 +258,88 @@ export function InsightsPage({
       <Notice danger message={error} />
 
       {loadedEmpty ? (
-        <div className="tile insights-empty">
-          <Empty title="No insights yet">
-            Dictate a few times and your word counts, daily rhythm and cleanup stats will show up here.
-          </Empty>
-          <div className="insights-empty-action">
-            <Button kind="main" icon="mic" onClick={() => void dictation.toggle()} disabled={dictation.busy}>
-              Start dictation
-            </Button>
-          </div>
-        </div>
+        <section className="forest forest-empty">
+          <Landscape>
+            <div className="forest-text">
+              <h2>Your forest starts with one word</h2>
+              <p>Every day you speak grows a tree.</p>
+              <Button kind="main" icon="mic" onClick={() => void dictation.toggle()} disabled={dictation.busy}>Start dictation</Button>
+            </div>
+          </Landscape>
+        </section>
       ) : (
         <>
-          {/* 4 measured summary tiles */}
-          <section className="kpi-grid" aria-label="Measured totals">
-            <article className="tile kpi-card">
-              <span className="kpi-label">Words</span>
-              <strong>{data.words.toLocaleString('en')}</strong>
-              <small>{data.avgWords} avg. per dictation</small>
-            </article>
-            <article className="tile kpi-card">
-              <span className="kpi-label">Dictations</span>
-              <strong>{data.sessions.toLocaleString('en')}</strong>
-              <small>{data.withAudio} with saved audio</small>
-            </article>
-            <article className="tile kpi-card">
-              <span className="kpi-label">Active days</span>
-              <strong>{data.activeDays}</strong>
-              <small>{data.streak > 0 ? `${data.streak}-day streak · Best ${data.bestStreak}` : data.bestStreak > 0 ? `Best streak: ${data.bestStreak} days` : 'Start today'}</small>
-            </article>
-            <article className="tile kpi-card">
-              <span className="kpi-label">AI refined</span>
-              <strong>{data.refinedPct}%</strong>
-              <small>{data.totalEditsRemoved.toLocaleString('en')} filler & raw edits</small>
-            </article>
-          </section>
-
-          {/* Main 2-column analytics layout */}
-          <section className="insights-grid" aria-label="Activity and breakdown">
-            <article className="tile panel-card activity-card">
-              <div className="panel-head">
-                <div>
-                  <h2>Word volume</h2>
-                  <p>{range === 'all' ? 'Weekly totals across the last 12 weeks' : range === '30d' ? 'Daily totals across the last 14 days' : 'Daily totals across the last 7 days'}</p>
-                </div>
-                <span className="badge">{data.peakWords > 1 ? `Peak ${data.peakWords.toLocaleString('en')}` : 'No words'}</span>
+          <section className="forest" role="group" aria-label="Words over time">
+            <Landscape>
+              <div className="forest-text">
+                <h2>{many(data.words, 'word')}</h2>
+                <p>{data.sessions ? `${many(data.sessions, 'dictation')} on ${many(data.activeDays, 'day')} · one tree a ${range === 'all' ? 'week' : 'day'}` : 'Nothing here yet. Speak to grow a tree.'}</p>
               </div>
-
-              <div className={`bar-chart ${range === '7d' ? '' : 'dated'}`} role="img" aria-label="Word volume bar chart">
-                {data.bars.map((bar) => {
-                  const pct = bar.words > 0 ? Math.max(8, Math.round((bar.words / data.peakWords) * 100)) : 0;
+              {data.best.words > 0 && <div className="forest-best"><span>{range === 'all' ? 'Best week' : 'Best day'}</span><b>{data.best.name}</b><span>{many(data.best.words, 'word')}</span></div>}
+              <div key={range} className={`trees trees-${range}`} role="img" aria-label={`One tree per ${range === 'all' ? 'week' : 'day'}. ${data.trees.filter((tree) => tree.words > 0).map((tree) => tree.tip).join('. ')}`}>
+                {data.trees.map((tree, i) => {
+                  const height = tree.words ? Math.max(12, Math.round((tree.words / data.best.words) * 100)) : 0;
+                  const now = range === 'all' ? i === data.trees.length - 1 : tree.key === data.todayKey;
                   return (
-                    <div key={bar.key} className="bar-col" data-tooltip={bar.tip}>
-                      <div className="bar-track">
-                        <span className="bar-fill" style={{ height: `${pct}%` }} />
+                    <div key={tree.key} className={`tree ${now ? 'now' : ''}`} data-tooltip={tree.tip} style={{ zIndex: 101 - height }}>
+                      <div className="tree-sway" style={{ animationDelay: `${(i * 0.37) % 5 - 5}s` }}>
+                        <div className="tree-grow" style={{ animationDelay: `${Math.round((i / data.trees.length) * 420)}ms` }}>
+                          {tree.words ? <Spruce seed={tree.key} style={{ height: `${height}%` }} /> : <Grass seed={tree.key} />}
+                        </div>
                       </div>
-                      <span className="bar-axis">{bar.axis}</span>
+                      <span className="tree-date">{tree.axis}</span>
                     </div>
                   );
                 })}
               </div>
+            </Landscape>
+          </section>
 
-              <div className="rhythm-strip" aria-label="Dictations by time of day">
-                <span className="rhythm-title">Time of day</span>
-                <div className="rhythm-slots">
-                  {data.slots.map((slot) => (
-                    <div key={slot.id} className="rhythm-slot" data-tooltip={`${slot.label} (${slot.sub}) · ${slot.count} ${slot.count === 1 ? 'dictation' : 'dictations'}`}>
-                      <div className="rhythm-bar"><span style={{ width: `${slot.count ? Math.max(12, Math.round((slot.count / data.maxSlot) * 100)) : 0}%` }} /></div>
-                      <div className="rhythm-meta"><span>{slot.label}</span><b>{slot.count}</b></div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+          <section className="nature-stats" aria-label="Your habits">
+            <article className="tile nature-stat">
+              <StreakPlant days={data.streak} today={data.hasToday} />
+              <h2>{data.streak ? `${many(data.streak, 'day')} in a row` : 'Plant a new streak'}</h2>
+              <p>{!data.hasToday ? data.streak ? 'Speak today to keep it growing' : 'Speak today to start' : data.bestStreak > data.streak ? `Longest: ${many(data.bestStreak, 'day')}` : 'Your longest yet'}</p>
             </article>
-
-            <article className="tile panel-card breakdown-card">
-              <div className="panel-head">
-                <div>
-                  <h2>Languages & cleanup</h2>
-                </div>
-              </div>
-
-              <div className="lang-list">
-                {data.languages.length > 0 ? data.languages.map((item) => (
-                  <div key={item.label} className="lang-row">
-                    <div className="lang-row-head">
-                      <span>{item.label}</span>
-                      <b>{item.pct}% <small>({item.count})</small></b>
-                    </div>
-                    <div className="lang-bar"><span style={{ width: `${Math.max(4, item.pct)}%` }} /></div>
-                  </div>
-                )) : <p className="muted-note">No dictations in this period.</p>}
-              </div>
-
-              <div className="cleanup-block">
-                <span className="cleanup-title">Most cleaned raw words</span>
-                {data.topRemoved.length > 0 ? (
-                  <div className="chip-list">
-                    {data.topRemoved.map(([word, count]) => (
-                      <span key={word} className="clean-chip">
-                        <span>{word}</span>
-                        <b>{count}×</b>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="muted-note">Words removed between raw speech and clean text appear here.</p>
-                )}
-              </div>
+            <article className="tile nature-stat">
+              <SunRays hours={data.hours} peak={data.peak.has} />
+              <h2>{data.sessions ? `Mostly ${data.peak.label}` : 'Your time of day'}</h2>
+              <p>{data.sessions ? `${data.peak.count.toLocaleString('en')} of ${many(data.sessions, 'dictation')}` : 'Shows when you speak most'}</p>
+            </article>
+            <article className="tile nature-stat">
+              <FallingLeaves words={data.topRemoved} />
+              <h2>{many(data.totalEditsRemoved, 'word')} tidied up</h2>
+              <p>{data.topRemoved.length ? `Most often “${data.topRemoved[0][0]}”` : 'Ums and slips fall away here'}</p>
             </article>
           </section>
 
-          {/* Bottom interactive row: Searchable top words + Live app shortcuts */}
-          <section className="insights-bottom" aria-label="Frequent words and workspace status">
-            <article className="tile panel-card">
-              <div className="panel-head">
-                <div>
-                  <h2>Frequent words</h2>
-                  <p>Select a word to filter matching dictations in History</p>
-                </div>
-              </div>
+          <section className="nature-wide" aria-label="Your words and languages">
+            <article className="pond">
+              <h2>Words you use most</h2>
               {data.topWords.length > 0 ? (
-                <div className="word-chips">
-                  {data.topWords.map(([word, count]) => (
-                    <button key={word} type="button" className="word-chip" onClick={() => onSearchHistory(word)}>
+                <div className="pads">
+                  {data.topWords.map(([word, count], i) => (
+                    <button key={word} type="button" className="lily-pad" aria-label={`${word}, ${many(count, 'time')}. Find in History`} data-tooltip={`${many(count, 'time')} · Find in History`} style={{ '--used': count / mostUsed } as CSSProperties} onClick={() => onSearchHistory(word)}>
+                      <LilyPad flower={i === 0} />
                       <span>{word}</span>
-                      <b>{count}</b>
-                      <Icon name="arrow" size={14} />
                     </button>
                   ))}
                 </div>
-              ) : (
-                <p className="muted-note">Frequent words from this period will appear here.</p>
-              )}
+              ) : <p>They will float here.</p>}
             </article>
-
-            <article className="tile panel-card">
-              <div className="panel-head">
-                <div>
-                  <h2>Connected in Riplet</h2>
-                </div>
-              </div>
-              <div className="setup-links">
-                <button type="button" className="setup-link" onClick={() => onOpen('history')}>
-                  <Icon name="clock" size={16} />
-                  <span>Saved history</span>
-                  <b>{allEntries.length.toLocaleString('en')} {allEntries.length === 1 ? 'entry' : 'entries'}</b>
-                  <Icon name="arrow" size={15} />
-                </button>
-                <button type="button" className="setup-link" onClick={() => onOpen('dictionary')}>
-                  <Icon name="book" size={16} />
-                  <span>Custom dictionary</span>
-                  <b>{dictList.length} {dictList.length === 1 ? 'word' : 'words'}</b>
-                  <Icon name="arrow" size={15} />
-                </button>
-                <button type="button" className="setup-link" onClick={() => onOpen('writing')}>
-                  <Icon name="text" size={16} />
-                  <span>App writing styles</span>
-                  <b>{appStyleCount} {appStyleCount === 1 ? 'rule' : 'rules'}</b>
-                  <Icon name="arrow" size={15} />
-                </button>
-                <button type="button" className="setup-link" onClick={() => onOpen('models')}>
-                  <Icon name="chip" size={16} />
-                  <span>Local models</span>
-                  <b>{desktopAvailable ? (modelsReady ? 'Ready' : 'Setup needed') : 'Desktop'}</b>
-                  <Icon name="arrow" size={15} />
-                </button>
-              </div>
+            <article className="tile nature-stat cairn">
+              <h2>Languages</h2>
+              {data.languages.length > 0 ? (
+                <ul style={{ '--stones': data.languages.length } as CSSProperties}>
+                  {[...data.languages].reverse().map((item) => (
+                    <li key={item.label} data-tooltip={many(item.count, 'dictation')}>
+                      <div><div style={{ width: `${Math.max(16, item.pct)}%` }}><Stone seed={item.label} /></div></div>
+                      <span>{item.label}</span>
+                      <b>{item.pct}%</b>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p>Each language you speak becomes a stone.</p>}
             </article>
           </section>
         </>
