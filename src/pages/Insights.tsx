@@ -9,11 +9,6 @@ import './insights.css';
 type Range = '7d' | '30d' | 'all';
 
 const DAY_MS = 86_400_000;
-const STOP_WORDS = new Set([
-  'the', 'and', 'for', 'that', 'with', 'this', 'you', 'your', 'are', 'from', 'have', 'not', 'but', 'can', 'will', 'all', 'just', 'into', 'our', 'was', 'out', 'make', 'sure', 'also', 'let',
-  'und', 'der', 'die', 'das', 'den', 'dem', 'ein', 'eine', 'einen', 'ist', 'sind', 'nicht', 'auch', 'mit', 'für', 'auf', 'von', 'wie', 'wir', 'ich', 'du', 'sie', 'es', 'noch', 'dass', 'bei', 'mal', 'so', 'zu',
-]);
-
 const DAY_PARTS = [
   { label: 'in the morning', has: (hour: number) => hour >= 5 && hour < 12 },
   { label: 'in the afternoon', has: (hour: number) => hour >= 12 && hour < 18 },
@@ -22,6 +17,10 @@ const DAY_PARTS = [
 ];
 
 const many = (count: number, one: string, more = `${one}s`) => `${count.toLocaleString('en')} ${count === 1 ? one : more}`;
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'that', 'with', 'this', 'you', 'your', 'are', 'from', 'have', 'not', 'but', 'can', 'will', 'all', 'just', 'into', 'our', 'was', 'out', 'make', 'sure', 'also', 'let',
+  'und', 'der', 'die', 'das', 'den', 'dem', 'ein', 'eine', 'einen', 'ist', 'sind', 'nicht', 'auch', 'mit', 'für', 'auf', 'von', 'wie', 'wir', 'ich', 'du', 'sie', 'es', 'noch', 'dass', 'bei', 'mal', 'so', 'zu',
+]);
 
 function dayKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;

@@ -131,7 +131,7 @@ g:hover > .ray { stroke: var(--ink); }
 .lily-pad:nth-child(3n) { animation-delay: -4s; margin-bottom: 10px; }
 .lily-pad:focus-visible { box-shadow: 0 0 0 2px var(--ink); border-radius: var(--radius); }
 @keyframes float { from { translate: 0 -2px; } to { translate: 2px 2px; } }
-.lily-pad:hover { transform: scale(1.05); }
+.lily-pad:hover { transform: scale(1.05); animation-play-state: paused; }
 .lily-pad:active { transform: scale(.98); }
 .lily-pad > span { position: relative; overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 .pad { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--pad); transition: fill var(--quick); }
