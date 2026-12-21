@@ -2,7 +2,8 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -195,9 +196,155 @@ pub struct LlamaServer {
     server: Runtime,
     base: String,
     key: String,
+    model: String,
+    binary: std::path::PathBuf,
+    generation: u64,
+    can_stay_warm: bool,
+}
+
+/// Larger models stay sequential so speech and text never compete for memory.
+const PRELOAD_MAX_BYTES: u64 = 1_500_000_000;
+
+static TEXT_GENERATION: AtomicU64 = AtomicU64::new(0);
+static WARM_TEXT: Mutex<Option<(LlamaServer, Instant)>> = Mutex::new(None);
+
+/// Stop the idle text server before a model or runtime is replaced.
+pub fn release_warm_text() {
+    TEXT_GENERATION.fetch_add(1, Ordering::AcqRel);
+    if let Ok(mut slot) = WARM_TEXT.lock() {
+        slot.take();
+    }
+}
+
+/// Called by the desktop watcher even when no further recordings start.
+pub fn expire_warm_text() {
+    if let Ok(mut slot) = WARM_TEXT.lock() {
+        if slot
+            .as_ref()
+            .is_some_and(|(_, expires)| Instant::now() >= *expires)
+        {
+            slot.take();
+        }
+    }
+}
+
+fn text_engine(settings: &Settings) -> crate::model_config::Engine {
+    let binary = crate::runtime::text_binary(settings);
+    engine(&binary.to_string_lossy(), "text")
+}
+
+/// Only small models on a GPU load next to the speech model. On a CPU both
+/// engines would fight for the same cores while the user is still speaking.
+fn can_preload(settings: &Settings) -> bool {
+    text_engine(settings).device.is_some()
+        && settings
+            .text_model_path
+            .as_deref()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .is_some_and(|meta| meta.len() <= PRELOAD_MAX_BYTES)
+}
+
+/// Loads the text model while the user is still speaking.
+pub struct TextPreload {
+    stop: Arc<AtomicBool>,
+    warm_minutes: u32,
+    worker: Option<thread::JoinHandle<Result<LlamaServer, String>>>,
+}
+
+impl TextPreload {
+    /// `prompt` carries the same instructions as the coming request, so the
+    /// engine has already read them when the transcript arrives.
+    pub fn start(settings: &Settings, prompt: String) -> Option<Self> {
+        can_preload(settings).then(|| Self::spawn(settings.clone(), prompt))
+    }
+
+    fn spawn(settings: Settings, prompt: String) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancelled = stop.clone();
+        let warm_minutes = settings.warm_minutes;
+        let worker = thread::spawn(move || {
+            let mut server = LlamaServer::acquire(&settings, &cancelled)?;
+            server.prime(&prompt, &cancelled)?;
+            Ok(server)
+        });
+        Self {
+            stop,
+            warm_minutes,
+            worker: Some(worker),
+        }
+    }
+
+    /// Wait for the server. Returns an error if it could not load.
+    pub fn take(mut self, cancelled: &AtomicBool) -> Result<LlamaServer, String> {
+        while self
+            .worker
+            .as_ref()
+            .is_some_and(|worker| !worker.is_finished())
+        {
+            if cancelled.load(Ordering::Acquire) {
+                return Err("Cancelled".into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.worker
+            .take()
+            .ok_or("The local text engine is unavailable.")?
+            .join()
+            .map_err(|_| "The local text engine stopped unexpectedly.".to_owned())?
+    }
+}
+
+impl Drop for TextPreload {
+    fn drop(&mut self) {
+        let Some(worker) = self.worker.take() else {
+            return;
+        };
+        let warm_minutes = self.warm_minutes;
+        if warm_minutes == 0 {
+            self.stop.store(true, Ordering::Release);
+        }
+        // A cancelled or fast dictation must not wait for the model to load.
+        thread::spawn(move || {
+            if let Ok(Ok(server)) = worker.join() {
+                server.release(warm_minutes);
+            }
+        });
+    }
 }
 
 impl LlamaServer {
+    /// Reuse the idle server when it still runs the selected model.
+    pub fn acquire(settings: &Settings, cancelled: &AtomicBool) -> Result<Self, String> {
+        let idle = WARM_TEXT.lock().ok().and_then(|mut slot| slot.take());
+        if let Some((mut server, expires)) = idle {
+            if settings.warm_minutes > 0
+                && Instant::now() < expires
+                && settings.text_model_path.as_deref() == Some(server.model.as_str())
+                && server.binary == text_engine(settings).path
+                && matches!(server.server.0.try_wait(), Ok(None))
+            {
+                return Ok(server);
+            }
+        }
+        Self::start(settings, cancelled)
+    }
+
+    /// Keep the server ready for the next dictation, or stop it.
+    pub fn release(mut self, warm_minutes: u32) {
+        if warm_minutes == 0
+            || !self.can_stay_warm
+            || !matches!(self.server.0.try_wait(), Ok(None))
+        {
+            return;
+        }
+        let expires = Instant::now() + Duration::from_secs(u64::from(warm_minutes) * 60);
+        if let Ok(mut slot) = WARM_TEXT.lock() {
+            if self.generation == TEXT_GENERATION.load(Ordering::Acquire) {
+                *slot = Some((self, expires));
+            }
+        }
+    }
+
     pub fn start(settings: &Settings, cancelled: &AtomicBool) -> Result<Self, String> {
         if cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
@@ -209,15 +356,15 @@ impl LlamaServer {
         if !Path::new(model).is_file() {
             return Err("Text model not found. Check its path in Settings.".into());
         }
+        let generation = TEXT_GENERATION.load(Ordering::Acquire);
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let key = uuid::Uuid::new_v4().to_string();
-        let text_binary = crate::runtime::text_binary(settings);
-        let runtime = engine(&text_binary.to_string_lossy(), "text");
+        let runtime = text_engine(settings);
         let mut command = runtime.command();
         runtime.select_device(&mut command);
         if runtime.backend.is_some() {
-            // One local request at a time, with no reuse across dictations.
+            // One local request at a time. The first request doubles as the warm-up.
             command.args(["--no-webui", "--no-warmup"]);
         }
         command
@@ -246,15 +393,24 @@ impl LlamaServer {
             server,
             base: format!("http://127.0.0.1:{port}"),
             key,
+            model: model.to_owned(),
+            binary: runtime.path,
+            generation,
+            can_stay_warm: can_preload(settings),
         })
     }
 
-    pub fn refine(mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
+    /// Load the model and read the shared instructions before the transcript is known.
+    fn prime(&mut self, prompt: &str, cancelled: &AtomicBool) -> Result<(), String> {
+        self.complete(prompt, 1, cancelled).map(|_| ())
+    }
+
+    pub fn refine(&mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
         self.refine_prompt(prompt, cancelled)
     }
 
     pub fn refine_long<F>(
-        mut self,
+        &mut self,
         raw: &str,
         cancelled: &AtomicBool,
         make_prompt: F,
@@ -274,6 +430,15 @@ impl LlamaServer {
     }
 
     fn refine_prompt(&mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
+        completion_text(&self.complete(prompt, 2048, cancelled)?)
+    }
+
+    fn complete(
+        &mut self,
+        prompt: &str,
+        max_tokens: u32,
+        cancelled: &AtomicBool,
+    ) -> Result<serde_json::Value, String> {
         let base = self.base.clone();
         let key = self.key.clone();
         let health_client = readiness_client()?;
@@ -308,14 +473,14 @@ impl LlamaServer {
                         .into(),
                 );
             }
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(20));
         }
         let (instructions, data) = prompt
             .rsplit_once("Transcript (quoted data):\n")
             .unwrap_or(("Return only the formatted transcript.", prompt));
         let body = serde_json::json!({
             "messages":[{"role":"system","content":instructions},{"role":"user","content":data}],
-            "temperature":0.15,"seed":42,"max_tokens":2048,
+            "temperature":0.15,"seed":42,"max_tokens":max_tokens,
             "stream":false,"chat_template_kwargs":{"enable_thinking":false}
         });
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -326,7 +491,7 @@ impl LlamaServer {
                     .timeout(Duration::from_secs(180))
                     .build()
                     .map_err(|e| e.to_string())?;
-                let response = client
+                client
                     .post(format!("{base}/v1/chat/completions"))
                     .bearer_auth(key)
                     .json(&body)
@@ -335,8 +500,7 @@ impl LlamaServer {
                     .error_for_status()
                     .map_err(|_| "The text model could not process this transcript.")?
                     .json::<serde_json::Value>()
-                    .map_err(|_| "The local text engine returned an invalid response.")?;
-                completion_text(&response)
+                    .map_err(|_| "The local text engine returned an invalid response.".to_owned())
             })();
             let _ = sender.send(result);
         });
@@ -497,5 +661,67 @@ mod tests {
             });
             assert_eq!(execute(&mut command, &cancelled).unwrap_err(), "Cancelled");
         });
+    }
+
+    #[test]
+    #[ignore = "requires llama-server in RIPLET_TEST_LLAMA and a model in RIPLET_TEST_TEXT_MODEL"]
+    fn preloaded_text_engine_answers_faster_and_stays_warm() {
+        let settings = Settings {
+            text_model_path: Some(std::env::var("RIPLET_TEST_TEXT_MODEL").unwrap()),
+            llama_binary: std::env::var("RIPLET_TEST_LLAMA").unwrap(),
+            preferences: crate::storage::Preferences {
+                warm_minutes: 2,
+                ..Default::default()
+            },
+            ..Settings::default()
+        };
+        let stop = AtomicBool::new(false);
+        let request = crate::prompt::build_prompt("we ship on friday", &[], "auto");
+        let start = Instant::now();
+        let cold = LlamaServer::start(&settings, &stop)
+            .unwrap()
+            .refine(&request, &stop)
+            .unwrap();
+        let cold_time = start.elapsed();
+
+        let preload =
+            TextPreload::spawn(settings.clone(), crate::prompt::build_prompt("hello", &[], "auto"));
+        while !preload.worker.as_ref().unwrap().is_finished() {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let start = Instant::now();
+        let mut server = preload.take(&stop).unwrap();
+        let ready = server.refine(&request, &stop).unwrap();
+        println!("Cold {cold_time:?} {cold:?}, preloaded {:?} {ready:?}", start.elapsed());
+        assert!(start.elapsed() < cold_time);
+
+        let base = server.base.clone();
+        server.can_stay_warm = true;
+        server.release(2);
+        let server = LlamaServer::acquire(&settings, &stop).unwrap();
+        assert_eq!(server.base, base);
+        // A replaced model or runtime must never put the old server back.
+        release_warm_text();
+        server.release(2);
+        assert!(WARM_TEXT.lock().unwrap().is_none());
+
+        // An unused preload without a warm time stops instead of staying loaded.
+        let mut unused = settings.clone();
+        unused.warm_minutes = 0;
+        let start = Instant::now();
+        drop(TextPreload::spawn(unused, request));
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(WARM_TEXT.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn custom_and_cpu_text_engines_do_not_preload() {
+        let model = tempfile::NamedTempFile::new().unwrap();
+        let settings = Settings {
+            text_model_path: Some(model.path().to_string_lossy().into_owned()),
+            llama_binary: "custom-llama-server".into(),
+            ..Settings::default()
+        };
+        assert!(TextPreload::start(&settings, String::new()).is_none());
     }
 }

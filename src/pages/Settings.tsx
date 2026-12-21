@@ -302,8 +302,8 @@ function Models({ settings, store, downloads, save }: { settings: Settings; stor
               {!enginesReady && !gpu && <Button disabled={busy} onClick={() => void downloads.install(true)}>CPU only</Button>}
             </div>}
           </Setting>
-          <Setting title={<>Keep speech model loaded <span className="badge">Beta</span></>} detail="Keeps the speech model ready between dictations. Uses extra memory.">
-            <Select label="Keep speech model loaded" value={String(settings.warm_minutes)} options={warmTimes} onChange={(value) => void save('warm_minutes', Number(value))} />
+          <Setting title={<>Keep models loaded <span className="badge">Beta</span></>} detail="Keeps the models ready between dictations. Uses extra memory.">
+            <Select label="Keep models loaded" value={String(settings.warm_minutes)} options={warmTimes} onChange={(value) => void save('warm_minutes', Number(value))} />
           </Setting>
         </div>
       </SettingsDetails>

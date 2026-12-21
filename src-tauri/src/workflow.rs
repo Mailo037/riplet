@@ -58,6 +58,44 @@ fn configure_mode(settings: &mut Settings, task: &Task, style: &str) {
     }
 }
 
+/// Translation prefers an installed larger model over the quick cleanup model.
+fn text_settings(settings: &Settings, task: &Task) -> Settings {
+    let mut selected = settings.clone();
+    if matches!(task, Task::Translate) {
+        if let Some(path) = model_config::preferred_translation_model(settings) {
+            selected.text_model_path = Some(path);
+        }
+    }
+    selected
+}
+
+fn task_prompt(
+    task: &Task,
+    raw: &str,
+    dictionary: &[DictionaryEntry],
+    style: &str,
+    settings: &Settings,
+) -> String {
+    match task {
+        Task::Edit(original) => prompt::edit(original, raw),
+        Task::Translate => prompt::translate(raw, &settings.translation),
+        _ => prompt::styled(raw, dictionary, style, &settings.language),
+    }
+}
+
+/// Start loading the text model together with the recording.
+pub(super) fn preload_text(
+    settings: &Settings,
+    task: &Task,
+    style: &str,
+) -> Option<inference::TextPreload> {
+    if settings.fast_mode {
+        return None;
+    }
+    let prompt = task_prompt(task, "hello", &[], style, settings);
+    inference::TextPreload::start(&text_settings(settings, task), prompt)
+}
+
 fn insert_text(
     app: &tauri::AppHandle,
     target: isize,
@@ -169,6 +207,8 @@ impl DictationManager {
         } else {
             None
         };
+        // Dropping an unused preload keeps its server warm or stops it.
+        let preload = self.text.lock().map_err(|e| e.to_string())?.take();
         let refine = snippet.is_none() && !settings.fast_mode;
         if refine {
             self.transition(app, Phase::Refining)?;
@@ -185,25 +225,30 @@ impl DictationManager {
         }
         let result = if refine {
             let dict = self.storage.list_dictionary()?;
-            let model_settings = if matches!(task, Task::Translate) {
-                let mut selected = settings.clone();
-                if let Some(path) = crate::model_config::preferred_translation_model(&settings) {
-                    selected.text_model_path = Some(path);
-                }
-                selected
-            } else {
-                settings.clone()
+            let model_settings = text_settings(&settings, &task);
+            let server = match preload {
+                Some(preload) => preload.take(&self.cancelled).or_else(|error| {
+                    // Loading next to the speech model can fail on a full GPU. Try once more alone.
+                    eprintln!("Text engine preload: {error}");
+                    if !self.cancelled.load(Ordering::Acquire) {
+                        streaming::release_warm_server();
+                    }
+                    LlamaServer::start(&model_settings, &self.cancelled)
+                }),
+                None => LlamaServer::acquire(&model_settings, &self.cancelled),
             };
-            LlamaServer::start(&model_settings, &self.cancelled).and_then(|model| match &task {
-                Task::Edit(original) => {
-                    model.refine(&prompt::edit(original, &raw), &self.cancelled)
-                }
-                Task::Translate => model.refine_long(&raw, &self.cancelled, |chunk| {
-                    prompt::translate(chunk, &settings.translation)
-                }),
-                _ => model.refine_long(&raw, &self.cancelled, |chunk| {
-                    prompt::styled(chunk, &dict, &style, &settings.language)
-                }),
+            server.and_then(|mut model| {
+                let text = match &task {
+                    Task::Edit(_) => model.refine(
+                        &task_prompt(&task, &raw, &dict, &style, &settings),
+                        &self.cancelled,
+                    ),
+                    _ => model.refine_long(&raw, &self.cancelled, |chunk| {
+                        task_prompt(&task, chunk, &dict, &style, &settings)
+                    }),
+                }?;
+                model.release(model_settings.warm_minutes);
+                Ok(text)
             })
         } else {
             Ok(snippet.unwrap_or_else(|| raw.clone()))
@@ -469,7 +514,7 @@ fn process_file(
     }
     let result = (|| {
         let mut settings = manager.configure(app, 0, task)?;
-        streaming::release_warm_server();
+        release_engines();
         if let Some(language) = language {
             settings.language = language;
         }

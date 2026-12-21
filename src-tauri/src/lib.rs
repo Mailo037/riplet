@@ -52,6 +52,12 @@ impl Default for Snapshot {
     }
 }
 
+/// Stop both idle engines before their files or settings change.
+fn release_engines() {
+    streaming::release_warm_server();
+    inference::release_warm_text();
+}
+
 struct DictationManager {
     controls: Mutex<()>,
     settings_lock: Mutex<()>,
@@ -60,6 +66,8 @@ struct DictationManager {
     snapshot: Mutex<Snapshot>,
     capture: Mutex<Option<Capture>>,
     speech: Mutex<Option<streaming::SpeechStream>>,
+    /// Text engine that loads while the user is speaking.
+    text: Mutex<Option<inference::TextPreload>>,
     session_settings: Mutex<Option<Settings>>,
     target: Mutex<isize>,
     cancelled: Arc<AtomicBool>,
@@ -101,6 +109,9 @@ impl DictationManager {
     }
     fn fail(&self, app: &tauri::AppHandle, message: String) {
         eprintln!("Riplet dictation: {message}");
+        if let Ok(mut text) = self.text.lock() {
+            text.take();
+        }
         if let Ok(mut snapshot) = self.snapshot.lock() {
             if snapshot.phase.can_transition(Phase::Error) {
                 let _ = snapshot.phase.transition(Phase::Error);
@@ -165,6 +176,11 @@ impl DictationManager {
         let feed = capture.feed();
         *self.capture.lock().map_err(|e| e.to_string())? = Some(capture);
         self.transition(app, Phase::Recording)?;
+        let preload = {
+            let state = self.snapshot.lock().map_err(|e| e.to_string())?;
+            workflow::preload_text(&settings, &state.task, &state.style)
+        };
+        *self.text.lock().map_err(|e| e.to_string())? = preload;
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         let partial_manager = self.clone();
         let partial_app = app.clone();
@@ -366,6 +382,7 @@ impl DictationManager {
         drop(state);
         self.capture.lock().map_err(|e| e.to_string())?.take();
         self.speech.lock().map_err(|e| e.to_string())?.take();
+        self.text.lock().map_err(|e| e.to_string())?.take();
         self.publish(app);
         self.storage.end_draft(false)?;
         Ok(())
@@ -419,6 +436,8 @@ async fn download_model(
             worker.storage.save_settings(settings)?;
             if kind == "speech" {
                 streaming::release_warm_server();
+            } else {
+                inference::release_warm_text();
             }
             let _ = app.emit("settings-changed", ());
             Ok::<_, String>(path.to_string_lossy().into_owned())
@@ -472,7 +491,7 @@ async fn install_local_runtimes(
         let current = runtime::status(&settings);
         let setup = pair.unwrap_or(false);
         if !setup || !current.speech.available || !current.text.available {
-            streaming::release_warm_server();
+            release_engines();
             let file = tempfile::Builder::new()
                 .suffix(".ps1")
                 .tempfile()
@@ -673,7 +692,7 @@ async fn retry_recording(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let result: Result<(), String> = (|| {
             worker.transition(&app, Phase::FinalizingAsr)?;
-            streaming::release_warm_server();
+            release_engines();
             let settings = worker.storage.get_settings()?;
             let raw = NemoSpeech.transcribe(&file, &settings, &worker.cancelled)?;
             worker.process_text(&app, raw, settings, None)?;
@@ -757,11 +776,13 @@ fn save_settings(
         .overlay_over_fullscreen
         .store(settings.overlay_over_fullscreen, Ordering::Relaxed);
     if previous.speech_model_path != settings.speech_model_path
+        || previous.text_model_path != settings.text_model_path
         || previous.asr_binary != settings.asr_binary
+        || previous.llama_binary != settings.llama_binary
         || previous.fast_mode != settings.fast_mode
         || previous.warm_minutes != settings.warm_minutes
     {
-        streaming::release_warm_server();
+        release_engines();
     }
     let _ = app.emit("settings-changed", ());
     if previous.history_days != settings.history_days || previous.audio_days != settings.audio_days
@@ -969,6 +990,7 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
     let mut visible = None;
     loop {
         streaming::expire_warm_server();
+        inference::expire_warm_text();
         let phase = manager
             .snapshot
             .lock()
@@ -1197,11 +1219,11 @@ async fn reprocess_history(
         let entries = manager.storage.list_dictionary()?;
         streaming::release_warm_server();
         let cancelled = AtomicBool::new(false);
-        let result = LlamaServer::start(&settings, &cancelled)?.refine_long(
-            &record.raw_transcript,
-            &cancelled,
-            |chunk| prompt::build_prompt(chunk, &entries, &record.language),
-        )?;
+        let mut model = LlamaServer::acquire(&settings, &cancelled)?;
+        let result = model.refine_long(&record.raw_transcript, &cancelled, |chunk| {
+            prompt::build_prompt(chunk, &entries, &record.language)
+        })?;
+        model.release(settings.warm_minutes);
         manager.storage.update_history(id, &result, "refined")?;
         let _ = app.emit("history-changed", ());
         Ok(())
@@ -1297,6 +1319,7 @@ pub fn run() {
                 snapshot: Mutex::new(Snapshot::default()),
                 capture: Mutex::new(None),
                 speech: Mutex::new(None),
+                text: Mutex::new(None),
                 session_settings: Mutex::new(None),
                 target: Mutex::new(0),
                 cancelled: Arc::new(AtomicBool::new(false)),
@@ -1418,7 +1441,7 @@ pub fn run() {
                         capture.take();
                     }
                 }
-                streaming::release_warm_server();
+                release_engines();
             }
         });
 }
@@ -1459,6 +1482,7 @@ mod local_model_tests {
         let stop = Arc::new(AtomicBool::new(false));
         let path = std::path::PathBuf::from(std::env::var_os("RIPLET_TEST_AUDIO").unwrap());
         let (samples, rate) = audio::decode_file(&path, &stop).unwrap();
+        let preload = workflow::preload_text(&settings, &workflow::Task::Dictate, "");
         let start = std::time::Instant::now();
         let realtime = std::env::var_os("RIPLET_TEST_LIVE").is_some();
         let feed =
@@ -1491,7 +1515,11 @@ mod local_model_tests {
         println!("After stop ASR {:?}", stopped.elapsed());
         println!("Speech {:?} {:?}", start.elapsed(), raw);
         let start = std::time::Instant::now();
-        let cleaned = LlamaServer::start(&settings, &stop)
+        let cleaned = preload
+            .map_or_else(
+                || LlamaServer::acquire(&settings, &stop),
+                |preload| preload.take(&stop),
+            )
             .unwrap()
             .refine(&prompt::build_prompt(&raw, &[], &settings.language), &stop)
             .unwrap();
