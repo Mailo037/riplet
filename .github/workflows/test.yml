@@ -38,4 +38,3 @@ jobs:
             "Setup $try took $($time.TotalSeconds) s"
           }
           Get-Content "$env:LOCALAPPDATA/app.riplet.desktop/runtimes/runtimes.json"
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench-temporary.ps1
