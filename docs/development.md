@@ -53,13 +53,8 @@ CPU speed depends on load. GPU support is in beta. The hardware probe checks dev
 
 Set the same stable version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml. Run npm install --package-lock-only and npm run test:native to refresh both lockfiles. Run npm run build and commit the tested source before tagging it.
 
-In PowerShell, load the original private key from protected storage and build the signed update.
+Push main and a matching stable tag such as `v0.1.1`. The [Windows release workflow](https://github.com/Mailo037/riplet/actions/workflows/release.yml) runs the native tests, builds the Windows x64 installer, signs it, verifies the signature and publishes the installer, its signature and latest.json together. Only tag pushes publish. Use **Run workflow** on main to test the full build and signing process without publishing.
 
-```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$HOME/.tauri/riplet.key" -Raw
-try { npm run package:windows } finally { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY }
-```
+The GitHub environment `release` allows main and v-prefixed tags. Its `TAURI_SIGNING_PRIVATE_KEY` secret is passed only to the signing step on a temporary Windows runner. Keep a secure offline backup of the original key. Existing installations trust the matching public key in the Tauri configuration. Updater signatures are separate from Windows Authenticode.
 
-Keep a secure backup of this key. Existing installations trust the matching public key in the Tauri configuration. The updater signature is separate from Windows Authenticode.
-
-Push the commit and matching v-prefixed tag. Create a draft GitHub release for that tag and attach the x64 setup executable, its .sig and latest.json from src-tauri/target/release/bundle/nsis. Publish all three together as the latest stable release. Verify that https://github.com/Mailo037/riplet/releases/latest/download/latest.json returns the new version and the installer URL works without signing in.
+For local builds, set TAURI_SIGNING_PRIVATE_KEY in the process environment and run `npm run package:windows`. Clear the variable afterwards.
