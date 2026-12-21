@@ -335,13 +335,13 @@ export function InsightsPage({
                 <span className="badge">{data.peakWords > 1 ? `Peak ${data.peakWords.toLocaleString('en')}` : 'No words'}</span>
               </div>
 
-              <div className="bar-chart" role="img" aria-label="Word volume bar chart">
+              <div className={`bar-chart ${range === '7d' ? '' : 'dated'}`} role="img" aria-label="Word volume bar chart">
                 {data.bars.map((bar) => {
                   const pct = bar.words > 0 ? Math.max(8, Math.round((bar.words / data.peakWords) * 100)) : 0;
                   return (
                     <div key={bar.key} className="bar-col" data-tooltip={bar.tip}>
                       <div className="bar-track">
-                        <span className={`bar-fill ${bar.words === 0 ? 'empty' : ''}`} style={{ height: `${pct}%` }} />
+                        <span className="bar-fill" style={{ height: `${pct}%` }} />
                       </div>
                       <span className="bar-axis">{bar.axis}</span>
                     </div>

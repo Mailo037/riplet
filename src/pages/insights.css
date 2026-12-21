@@ -110,7 +110,7 @@
 
 .bar-col {
   display: grid;
-  grid-template-rows: 120px auto;
+  grid-template: 120px auto / minmax(0, 1fr);
   gap: 6px;
   align-items: end;
   min-width: 0;
@@ -134,12 +134,7 @@
   width: 100%;
   border-radius: 4px;
   background: var(--accent);
-  transition: height 320ms var(--ease), opacity var(--quick);
-}
-
-.bar-fill.empty {
-  height: 0 !important;
-  opacity: 0;
+  transition: height 320ms var(--ease);
 }
 
 .bar-axis {
@@ -153,6 +148,17 @@
   color: var(--ink-3);
   white-space: nowrap;
   overflow: visible;
+}
+
+/* Dates are wider than a column, so the outer two stay inside the card. */
+.dated .bar-col:first-child .bar-axis {
+  justify-self: start;
+  justify-content: flex-start;
+}
+
+.dated .bar-col:last-child .bar-axis {
+  justify-self: end;
+  justify-content: flex-end;
 }
 
 /* Time-of-day rhythm strip */
