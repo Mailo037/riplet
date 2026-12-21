@@ -145,7 +145,7 @@ export const api = {
   toggleDictationHere: () => invoke<void>('toggle_dictation_here'),
   translateDictationHere: () => invoke<void>('translate_dictation_here'),
   setOverlayArea: (width: number, height: number) => invoke<void>('set_overlay_area', { width, height }),
-  dragOverlay: (width: number, height: number) => invoke<Dock>('drag_overlay', { width, height }),
+  dragOverlay: () => invoke<Dock>('drag_overlay'),
   settleOverlay: () => invoke<void>('settle_overlay'),
   onOverlayNear: (callback: (dock: Dock) => void) => listen<Dock>('overlay-near', ({ payload }) => callback(payload)),
   cancelDictation: () => invoke<void>('cancel_dictation'),

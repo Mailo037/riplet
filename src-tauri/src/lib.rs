@@ -917,17 +917,23 @@ fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32), dock: Dock)
     };
     let _ = window.set_focusable(false);
     let (left, top, area_width, area_height) = area;
-    // Move first: another monitor can have another scale.
-    let _ = window.set_position(tauri::PhysicalPosition::new(
-        left + area_width / 2,
-        top + area_height / 2,
-    ));
-    let _ = window.set_size(tauri::LogicalSize::new(dock::WINDOW.0, dock::WINDOW.1));
-    let (x, y) = dock.window_position(area, window.scale_factor().unwrap_or(1.0));
-    let _ = window.set_position(tauri::PhysicalPosition::new(
-        x.round() as i32,
-        y.round() as i32,
-    ));
+    let target = |window: &tauri::WebviewWindow| {
+        dock.window_position(area, window.scale_factor().unwrap_or(1.0))
+    };
+    // After dragging it is already there. Moving it again would show.
+    let there = window
+        .outer_position()
+        .is_ok_and(|place| (place.x, place.y) == target(&window));
+    if !there {
+        // Move first: another monitor can have another scale.
+        let _ = window.set_position(tauri::PhysicalPosition::new(
+            left + (area_width - (dock::WINDOW.0 as i32)) / 2,
+            top + (area_height - (dock::WINDOW.1 as i32)) / 2,
+        ));
+        let _ = window.set_size(tauri::LogicalSize::new(dock::WINDOW.0, dock::WINDOW.1));
+        let (x, y) = target(&window);
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
     apply_overlay_area(app);
 }
 
@@ -939,16 +945,16 @@ fn apply_overlay_area(app: &tauri::AppHandle) {
         app.try_state::<Arc<DictationManager>>(),
     ) {
         // While it is dragged the pill turns inside its window, so nothing may cut it off.
-        let size = if manager.overlay_dragging.load(Ordering::Acquire) {
-            dock::WINDOW
+        let (left, top, right, bottom) = if manager.overlay_dragging.load(Ordering::Acquire) {
+            (0.0, 0.0, dock::WINDOW.0, dock::WINDOW.1)
         } else {
-            manager
+            let size = manager
                 .overlay_area
                 .lock()
                 .map(|area| *area)
-                .unwrap_or((64.0, 24.0))
+                .unwrap_or((64.0, 24.0));
+            manager.overlay_dock().click_area(size)
         };
-        let (left, top, right, bottom) = manager.overlay_dock().click_area(size);
         let scale = window.scale_factor().unwrap_or(1.0);
         let px = |value: f64| (value * scale).round() as i32;
         if let Ok(handle) = window.hwnd() {
@@ -977,74 +983,50 @@ fn set_overlay_area(
     Ok(())
 }
 
-/// Moves the pill with the pointer until the mouse button is released, then lets it
-/// glide to the closest edge or corner. Returns that place. The page hides the pill
-/// for a moment and calls `settle_overlay`, because it is drawn at another spot there.
+/// Moves the pill with the pointer until the mouse button is released, then lets it glide to
+/// the closest edge or corner. Returns that place. The page draws the pill for its new place
+/// and then calls `settle_overlay`.
 #[tauri::command]
 async fn drag_overlay(
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<DictationManager>>,
-    width: f64,
-    height: f64,
 ) -> Result<String, String> {
-    if !(width.is_finite() && height.is_finite()) {
-        return Err("The pill size is not a number.".into());
-    }
     let manager = state.inner().clone();
     if manager.overlay_dragging.swap(true, Ordering::AcqRel) {
         return Err("The pill is already moving.".into());
     }
-    let worker = manager.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        follow_pointer(&app, &worker, (width, height))
-    })
-    .await
-    .map_err(|e| e.to_string())
-    .and_then(|result| result);
+    let result = tauri::async_runtime::spawn_blocking(move || follow_pointer(&app, &manager))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|result| result);
     if result.is_err() {
-        manager.overlay_dragging.store(false, Ordering::Release);
+        state.overlay_dragging.store(false, Ordering::Release);
     }
     result.map(|dock| dock.name().to_string())
 }
 
-fn follow_pointer(
-    app: &tauri::AppHandle,
-    manager: &DictationManager,
-    size: (f64, f64),
-) -> Result<Dock, String> {
+fn follow_pointer(app: &tauri::AppHandle, manager: &DictationManager) -> Result<Dock, String> {
     const STEP: Duration = Duration::from_millis(8);
-    const GLIDE: f64 = 0.18;
-    /// The same time as the `translate` of `.pill` in `styles.css`.
-    const LIFT: f64 = 0.15;
+    const GLIDE: f64 = 0.22;
     let window = app
         .get_webview_window("overlay")
         .ok_or("The pill is not open.")?;
     let handle = windows::window_handle(&window).ok_or("The pill is not open.")?;
     apply_overlay_area(app);
-    let from = manager.overlay_dock();
-    // The page moves the pill away from the edge of its window, so it can turn.
-    let resting = from.pill_centre(size);
-    let lifted = from.drag_centre(size);
-    let grabbed = std::time::Instant::now();
     let start = window.outer_position().map_err(|e| e.to_string())?;
     let mut place = (f64::from(start.x), f64::from(start.y));
     // The pill first glides under the pointer, wherever it was grabbed.
     let mut offset: Option<(f64, f64)> = None;
-    let mut near = from;
+    let mut near = manager.overlay_dock();
     while windows::primary_button_down() {
         let (Some(pointer), Some(area)) = (windows::cursor_position(), windows::cursor_work_area())
         else {
             break;
         };
-        let lift = (grabbed.elapsed().as_secs_f64() / LIFT).min(1.0);
-        let centre = (
-            resting.0 + (lifted.0 - resting.0) * lift,
-            resting.1 + (lifted.1 - resting.1) * lift,
-        );
         let scale = window.scale_factor().unwrap_or(1.0);
         let target = (
-            f64::from(pointer.0) - centre.0 * scale,
-            f64::from(pointer.1) - centre.1 * scale,
+            f64::from(pointer.0) - dock::WINDOW.0 / 2.0 * scale,
+            f64::from(pointer.1) - dock::WINDOW.1 / 2.0 * scale,
         );
         let gap = offset.get_or_insert((place.0 - target.0, place.1 - target.1));
         *gap = (gap.0 * 0.82, gap.1 * 0.82);
@@ -1058,27 +1040,15 @@ fn follow_pointer(
         std::thread::sleep(STEP);
     }
     if let Some(area) = windows::cursor_work_area() {
-        // Stop where the pill will be drawn from its new place.
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let turned = if near.upright() == from.upright() {
-            size
-        } else {
-            (size.1, size.0)
-        };
-        let window_there = near.window_position(area, scale);
-        let centre_there = near.pill_centre(turned);
-        let end = (
-            window_there.0 + (centre_there.0 - lifted.0) * scale,
-            window_there.1 + (centre_there.1 - lifted.1) * scale,
-        );
+        let end = near.window_position(area, window.scale_factor().unwrap_or(1.0));
         let begin = std::time::Instant::now();
         loop {
             let time = (begin.elapsed().as_secs_f64() / GLIDE).min(1.0);
             let eased = 1.0 - (1.0 - time).powi(3);
             windows::move_window(
                 handle,
-                (place.0 + (end.0 - place.0) * eased).round() as i32,
-                (place.1 + (end.1 - place.1) * eased).round() as i32,
+                (place.0 + (f64::from(end.0) - place.0) * eased).round() as i32,
+                (place.1 + (f64::from(end.1) - place.1) * eased).round() as i32,
             );
             if time >= 1.0 {
                 break;
@@ -1093,7 +1063,7 @@ fn follow_pointer(
     Ok(near)
 }
 
-/// Puts the window at the place the pill was dropped on.
+/// The page draws the pill for the place it was dropped on. Only the pill takes clicks again.
 #[tauri::command]
 fn settle_overlay(
     app: tauri::AppHandle,

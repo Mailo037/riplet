@@ -1,13 +1,16 @@
 //! Where the pill rests on the screen: at an edge or in a corner.
 //! `src/Overlay.tsx` draws the pill at the same spot inside its window.
 
-/// The pill grows inside a see-through window of one fixed size, so nothing jumps.
+/// The pill grows and is dragged inside a see-through window of one fixed size. The resting
+/// pill is always exactly in the middle of it, for every place on the screen. So the window
+/// and the page never have to jump at the same moment when the place changes.
+/// Large enough for the stage in every direction.
+pub const WINDOW: (f64, f64) = (840.0, 480.0);
+/// The part of the window for the grown pill and its menu, on the side away from the edge.
 /// Keep it big enough for the widest and highest pill in `src/Overlay.tsx`.
-pub const WINDOW: (f64, f64) = (440.0, 260.0);
+const STAGE: (f64, f64) = (440.0, 260.0);
 /// Space between the pill and the edge of the screen.
 const EDGE: f64 = 8.0;
-/// While it is dragged the pill turns on the spot. Its centre needs this much room.
-const TURN: f64 = 44.0;
 /// Room around the pill for its small overshoot and its shadow.
 const ROOM: f64 = 8.0;
 
@@ -57,20 +60,51 @@ impl Dock {
         matches!(self, Dock::Left | Dock::Right)
     }
 
-    /// The left top corner of the window, in real pixels.
-    pub fn window_position(self, area: (i32, i32, i32, i32), scale: f64) -> (f64, f64) {
+    fn resting(self) -> (f64, f64) {
+        if self.upright() {
+            (24.0, 64.0)
+        } else {
+            (64.0, 24.0)
+        }
+    }
+
+    /// The left top corner of the pill inside the stage.
+    fn corner(self, size: (f64, f64)) -> (f64, f64) {
         let (x, y) = self.entry().2;
         (
-            f64::from(area.0) + (f64::from(area.2) - (WINDOW.0 * scale).round()) * x,
-            f64::from(area.1) + (f64::from(area.3) - (WINDOW.1 * scale).round()) * y,
+            EDGE + (STAGE.0 - 2.0 * EDGE - size.0) * x,
+            EDGE + (STAGE.1 - 2.0 * EDGE - size.1) * y,
+        )
+    }
+
+    /// The left top corner of the stage inside the window.
+    fn stage(self) -> (f64, f64) {
+        let size = self.resting();
+        let corner = self.corner(size);
+        (
+            (WINDOW.0 - size.0) / 2.0 - corner.0,
+            (WINDOW.1 - size.1) / 2.0 - corner.1,
+        )
+    }
+
+    /// The left top corner of the window, in real pixels. Part of it can lie beside the screen.
+    pub fn window_position(self, area: (i32, i32, i32, i32), scale: f64) -> (i32, i32) {
+        let (x, y) = self.entry().2;
+        let stage = self.stage();
+        let place = |start: i32, length: i32, own: f64, along: f64, inside: f64| {
+            let room = f64::from(length) - own * scale;
+            (f64::from(start) + room * along - inside * scale).round() as i32
+        };
+        (
+            place(area.0, area.2, STAGE.0, x, stage.0),
+            place(area.1, area.3, STAGE.1, y, stage.1),
         )
     }
 
     /// The pill inside its window: left, top, right, bottom.
     fn pill(self, size: (f64, f64)) -> (f64, f64, f64, f64) {
-        let (x, y) = self.entry().2;
-        let left = EDGE + (WINDOW.0 - 2.0 * EDGE - size.0) * x;
-        let top = EDGE + (WINDOW.1 - 2.0 * EDGE - size.1) * y;
+        let (stage, corner) = (self.stage(), self.corner(size));
+        let (left, top) = (stage.0 + corner.0, stage.1 + corner.1);
         (left, top, left + size.0, top + size.1)
     }
 
@@ -82,20 +116,6 @@ impl Dock {
             (top - ROOM).max(0.0),
             (right + ROOM).min(WINDOW.0),
             (bottom + ROOM).min(WINDOW.1),
-        )
-    }
-
-    pub fn pill_centre(self, size: (f64, f64)) -> (f64, f64) {
-        let (left, top, right, bottom) = self.pill(size);
-        ((left + right) / 2.0, (top + bottom) / 2.0)
-    }
-
-    /// Where the page draws the centre of the pill while it is dragged.
-    pub fn drag_centre(self, size: (f64, f64)) -> (f64, f64) {
-        let (x, y) = self.pill_centre(size);
-        (
-            x.clamp(TURN, WINDOW.0 - TURN),
-            y.clamp(TURN, WINDOW.1 - TURN),
         )
     }
 
@@ -142,42 +162,41 @@ mod tests {
     fn the_pill_keeps_the_same_space_to_every_edge() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             for (dock, _, (x, y)) in ALL {
-                let size = if dock.upright() {
-                    (24.0, 64.0)
-                } else {
-                    (64.0, 24.0)
-                };
+                let size = dock.resting();
                 let window = dock.window_position(SCREEN, scale);
                 let pill = dock.pill(size);
                 let gap = EDGE * scale;
                 if x == 0.0 {
-                    assert!((window.0 + pill.0 * scale - 1920.0 - gap).abs() < 1.0);
+                    assert!((f64::from(window.0) + pill.0 * scale - 1920.0 - gap).abs() < 1.0);
                 }
                 if x == 1.0 {
-                    assert!((window.0 + pill.2 * scale - 4480.0 + gap).abs() < 1.0);
+                    assert!((f64::from(window.0) + pill.2 * scale - 4480.0 + gap).abs() < 1.0);
                 }
                 if y == 0.0 {
-                    assert!((window.1 + pill.1 * scale - gap).abs() < 1.0);
+                    assert!((f64::from(window.1) + pill.1 * scale - gap).abs() < 1.0);
                 }
                 if y == 1.0 {
-                    assert!((window.1 + pill.3 * scale - 1400.0 + gap).abs() < 1.0);
+                    assert!((f64::from(window.1) + pill.3 * scale - 1400.0 + gap).abs() < 1.0);
                 }
             }
         }
     }
 
     #[test]
-    fn a_dragged_pill_has_room_to_turn() {
-        assert_eq!(Dock::Bottom.drag_centre((64.0, 24.0)), (220.0, 216.0));
-        assert_eq!(Dock::Left.drag_centre((24.0, 64.0)), (44.0, 130.0));
-        assert_eq!(Dock::TopRight.drag_centre((64.0, 24.0)), (396.0, 44.0));
+    fn the_resting_pill_is_always_in_the_middle_of_the_window() {
+        for (dock, _, _) in ALL {
+            let (left, top, right, bottom) = dock.pill(dock.resting());
+            assert_eq!(((left + right) / 2.0, (top + bottom) / 2.0), (420.0, 240.0));
+        }
     }
 
     #[test]
-    fn the_click_area_stays_inside_the_window() {
+    fn the_largest_pill_fits_into_the_window() {
+        let largest = (STAGE.0 - 2.0 * EDGE, STAGE.1 - 2.0 * EDGE);
         for (dock, _, _) in ALL {
-            let area = dock.click_area(WINDOW);
-            assert_eq!(area, (0.0, 0.0, WINDOW.0, WINDOW.1));
+            let (left, top, right, bottom) = dock.pill(largest);
+            assert!(left >= EDGE && top >= EDGE);
+            assert!(right <= WINDOW.0 - EDGE && bottom <= WINDOW.1 - EDGE);
         }
     }
 }

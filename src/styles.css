@@ -280,12 +280,12 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 
 /* The pill above the taskbar. Its window is see-through and bigger than the pill. */
 [data-view='overlay'], [data-view='overlay'] body, [data-view='overlay'] #root { background: transparent; }
-.overlay { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: var(--s2); user-select: none; cursor: default; }
+.overlay { position: absolute; display: flex; align-items: flex-end; justify-content: center; padding: var(--s2); user-select: none; cursor: default; }
 .overlay[data-dock^='top'] { align-items: flex-start; }
 .overlay:is([data-dock='left'], [data-dock='right']) { align-items: center; }
 .overlay[data-dock$='left'] { justify-content: flex-start; }
 .overlay[data-dock$='right'] { justify-content: flex-end; }
-.overlay-context-menu { position: fixed; z-index: 60; bottom: 40px; left: 50%; transform-origin: bottom center; width: max-content; min-width: 156px; max-width: calc(100vw - 16px); padding: 4px; font-size: 13px; border-radius: var(--radius); background: var(--lift); box-shadow: 0 8px 24px var(--shade); opacity: 0; visibility: hidden; transform: translateX(var(--shift, -50%)) scale(.97); transition: opacity var(--quick), transform var(--quick) var(--ease), visibility var(--quick); }
+.overlay-context-menu { position: absolute; z-index: 60; bottom: 40px; left: 50%; transform-origin: bottom center; width: max-content; min-width: 156px; max-width: calc(100vw - 16px); padding: 4px; font-size: 13px; border-radius: var(--radius); background: var(--lift); box-shadow: 0 8px 24px var(--shade); opacity: 0; visibility: hidden; transform: translateX(var(--shift, -50%)) scale(.97); transition: opacity var(--quick), transform var(--quick) var(--ease), visibility var(--quick); }
 .overlay-context-menu.on { opacity: 1; visibility: visible; transform: translateX(var(--shift, -50%)); }
 .overlay-context-menu button { width: 100%; min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 8px; white-space: nowrap; border-radius: var(--radius-in); text-align: left; transition: background var(--quick); }
 .overlay-context-menu button:hover, .overlay-context-menu button:focus { background: var(--surface); outline: 0; }
@@ -295,15 +295,15 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .overlay-context-menu .danger svg { color: var(--danger); }
 .overlay-menu-check { width: 14px; margin-left: auto; padding-left: var(--s2); box-sizing: content-box; }
 .overlay-context-menu .overlay-menu-check svg { color: var(--accent); }
-/* No outline: the fill is darker than dark apps. The shadow must fit in PILL_ROOM. */
-.pill { --grow: 280ms cubic-bezier(.22, 1.12, .36, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; background: var(--bar-fill); box-shadow: 0 1px 6px #0006; transition: width var(--grow), height var(--grow), transform var(--quick) var(--ease), rotate var(--calm) var(--ease), translate 150ms linear, opacity 60ms; }
+/* No outline: the fill is darker than dark apps. The shadow must fit in `ROOM` in `dock.rs`. */
+.pill { --grow: 280ms cubic-bezier(.22, 1.12, .36, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; background: var(--bar-fill); box-shadow: 0 1px 6px #0006; transition: width var(--grow), height var(--grow), transform var(--quick) var(--ease), rotate var(--calm) var(--ease), background var(--quick); }
 .pill:not(.open, .dragging):active { transform: scale(.96); }
 .pill button:disabled { pointer-events: none; }
 /* Dragged: only the dots, orange while the microphone is on. It turns before it reaches the side. */
 .pill.dragging { transform: scale(1.12); }
 .pill.turned { rotate: 90deg; }
 .pill.dragging:is(.recording, .working) .pill-dots i { background: var(--accent); }
-.pill.settling { opacity: 0; transition: none; }
+.pill.settling, .pill.settling * { transition: none; }
 .pill-rest, .pill-row { transition: opacity var(--quick) ease-out; }
 .pill.open .pill-row { transition-delay: 60ms; }
 /* On the way back to rest the buttons already belong to another state, so they leave at once. */

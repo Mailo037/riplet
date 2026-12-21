@@ -15,12 +15,12 @@ const REST_HOVER_UPRIGHT_COMPACT = { width: 28, height: 48, translate: 24 };
 // The text has two widths only, so the lines stay still while you speak.
 const NORMAL = { row: 44, minWidth: 284, textWidth: 364, side: 20, top: 14, lines: 4, bars: 19, noteWidth: 284, done: { width: 88, height: 36 }, upright: { length: 236, noteLength: 236, textWidth: 220, lines: 8, bars: 13, done: { width: 36, height: 64 } } };
 const COMPACT = { row: 36, minWidth: 172, textWidth: 260, side: 12, top: 8, lines: 2, bars: 9, noteWidth: 196, done: { width: 76, height: 28 }, upright: { length: 172, noteLength: 196, textWidth: 180, lines: 6, bars: 9, done: { width: 28, height: 48 } } };
-// The same size as `WINDOW` in `dock.rs`.
-const WINDOW = { width: 440, height: 260 };
+// The same sizes as in `dock.rs`. The resting pill is always in the middle of the window.
+// The stage is the part it grows into, away from the edge of the screen.
+const WINDOW = { width: 840, height: 480 };
+const STAGE = { width: 440, height: 260 };
 const DRAG_START = 5;
 const EDGE = 8;
-// The same as `TURN` in `dock.rs`: room for the pill to turn while it is dragged.
-const TURN = 44;
 const LINE = 23;
 const PROBLEM = { textWidth: 308, line: 20, padding: 24, actions: 72 };
 const GROW_MS = 280;
@@ -88,6 +88,16 @@ const isSide = (dock: Dock) => dock === 'left' || dock === 'right';
 const turn = (size: { width: number; height: number }, turned: boolean) => turned ? { width: size.height, height: size.width } : size;
 const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
+// The left top corner of the stage inside the window, like `stage` in `dock.rs`.
+function stageCorner(dock: Dock) {
+  const rest = turn(REST, isSide(dock));
+  const along = (start: boolean, end: boolean, stage: number, own: number) => start ? EDGE : end ? stage - EDGE - own : (stage - own) / 2;
+  return {
+    left: (WINDOW.width - rest.width) / 2 - along(dock.endsWith('left'), dock.endsWith('right'), STAGE.width, rest.width),
+    top: (WINDOW.height - rest.height) / 2 - along(dock.startsWith('top'), dock.startsWith('bottom'), STAGE.height, rest.height),
+  };
+}
+
 // Keeps the end of a long dictation. Each word keeps its number, so only new words fade in.
 function lastWords(text: string) {
   const words = text.split(/\s+/).filter(Boolean);
@@ -120,7 +130,7 @@ export function Overlay() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuCloseTimer = useRef(0);
   const menuRef = useRef<HTMLDivElement>(null);
-  // Dragged: where the pill would land. Settling: hidden for a moment while its window jumps there.
+  // Dragged: where the pill would land. Settling: drawn anew for that place, without a movement.
   const [near, setNear] = useState<Dock | null>(null);
   const [settling, setSettling] = useState(false);
   const pressed = useRef<{ x: number; y: number } | null>(null);
@@ -190,16 +200,6 @@ export function Overlay() {
     : open ? { width: wide ? layout.textWidth + layout.side * 2 : working && !starting ? layout.noteWidth : layout.minWidth, height: layout.row + (shown ? shown + layout.top : 0) }
     : rest;
 
-  // Dragged, the pill moves away from the edge of its window, or it would be cut off when it turns.
-  const lift = (start: boolean, end: boolean, length: number) => {
-    const room = Math.max(0, TURN - EDGE - length / 2);
-    return start ? room : end ? -room : 0;
-  };
-  const place = dragging ? {
-    ...size,
-    translate: `${lift(dock.endsWith('left'), dock.endsWith('right'), size.width)}px ${lift(dock.startsWith('top'), dock.startsWith('bottom'), size.height)}px`,
-  } : size;
-
   // Only the pill takes clicks; the rest of its window lets them through.
   const last = useRef({ width: 0, height: 0 });
   useEffect(() => {
@@ -209,7 +209,7 @@ export function Overlay() {
       last.current = { width, height };
       api.setOverlayArea(width, height).catch(() => { /* The pill still works. */ });
     };
-    if (menuOpen) { tell(WINDOW.width, WINDOW.height); return; }
+    if (menuOpen) { tell(STAGE.width, STAGE.height); return; }
     // First make room for growing. Take away what is no longer needed only after the movement, or it is cut off.
     tell(Math.max(size.width, last.current.width), Math.max(size.height, last.current.height));
     const timer = window.setTimeout(() => tell(size.width, size.height), GROW_MS + 60);
@@ -223,12 +223,12 @@ export function Overlay() {
     return () => window.removeEventListener('keydown', escape);
   }, [menuOpen]);
 
-  // The menu opens next to the pill, on the side away from the edge, but never past its window.
+  // The menu opens next to the pill, on the side away from the edge, but never past the stage.
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu || !menuOpen) return;
     const away = (length: number, room: number, own: number) => `${Math.max(8, Math.min(length + 16, room - own - 8))}px`;
-    const { innerWidth, innerHeight } = window;
+    const { width: innerWidth, height: innerHeight } = STAGE;
     const across = atSide ? away(size.width, innerWidth, menu.offsetWidth) : '8px';
     const down = away(size.height, innerHeight, menu.offsetHeight);
     const centre = !atSide && (dock === 'top' || dock === 'bottom');
@@ -245,22 +245,21 @@ export function Overlay() {
     return () => { void subscription.then((stop) => stop?.()); };
   }, []);
 
-  // Windows moves the pill until the button is released. Then it has slid to its new place,
-  // where it is drawn at another spot of its window, so it is hidden for that one jump.
+  // Windows moves the pill until the button is released and it has slid to its new place.
+  // The turned pill and the upright one look the same there, so swapping them must not be animated.
   async function drag() {
     dragged.current = true;
     pressed.current = null;
     setHover(false);
     setNear(dock);
-    const shape = turn(REST, atSide);
-    const next = await api.dragOverlay(shape.width, shape.height).catch(() => dock);
+    const next = await api.dragOverlay().catch(() => dock);
     setSettling(true);
-    await painted();
-    await api.settleOverlay().catch(() => { /* It stays where it was dropped until the next start. */ });
     setDock(next);
-    setNear(null);
+    setNear(next);
     await painted();
     setSettling(false);
+    setNear(null);
+    await api.settleOverlay().catch(() => { /* It stays where it was dropped until the next start. */ });
   }
 
   // Keeps the app in front as the place where the text goes.
@@ -282,7 +281,7 @@ export function Overlay() {
     cancelMenuClose();
     menuCloseTimer.current = window.setTimeout(() => setMenuOpen(false), 250);
   };
-  return <main className="overlay" data-dock={dock}
+  return <main className="overlay" data-dock={dock} style={{ ...STAGE, ...stageCorner(dock) }}
     onPointerDownCapture={(event) => {
       dragged.current = false;
       pressed.current = desktopAvailable && !menuOpen && !dragging && event.button === 0 && event.pointerType === 'mouse' ? { x: event.screenX, y: event.screenY } : null;
@@ -301,7 +300,7 @@ export function Overlay() {
       <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { void api.minimizeWindow(); })}><Icon name="minimize" size={14} /><span>Minimize</span></button>
       <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { void api.closeWindow(); })}><Icon name="close" size={14} /><span>Close Riplet</span></button>
     </div>
-    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''} ${upright ? 'upright' : ''} ${awake ? 'awake' : ''} ${dragging ? 'dragging' : ''} ${near && isSide(near) !== atSide ? 'turned' : ''} ${settling ? 'settling' : ''}`} style={place} aria-label="Dictation"
+    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''} ${upright ? 'upright' : ''} ${awake ? 'awake' : ''} ${dragging ? 'dragging' : ''} ${near && isSide(near) !== atSide ? 'turned' : ''} ${settling ? 'settling' : ''}`} style={size} aria-label="Dictation"
       onPointerEnter={() => setHover(true)} onPointerMove={() => setHover(!dragging)} onPointerLeave={() => setHover(false)}>
       <div className="pill-rest" inert={open}>
         <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? 'Review dictation' : 'Start dictation'} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void toggle()}>
