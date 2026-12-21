@@ -1,0 +1,13 @@
+# Notes for AI agents
+
+- Stack: Tauri 2, Rust, React, plain CSS. Keep it. Windows first.
+- Read `design.md` before changing anything the user sees, and `docs/ICONS.md` before adding an icon.
+- For icon changes, update `src/ui/iconCatalog.ts`, rebuild with `npm run icons:catalog` and verify with `npm run icons:check`.
+- `src/ipc.ts` is the only place that talks to Rust. `src/hooks.ts` holds shared state.
+- Three windows share one page: main, `#/overlay`, `#/scratchpad`.
+- The small bar must use `toggleDictationHere`, so the text goes into the app in front.
+- The pill grows inside a window of fixed size. `set_overlay_area` tells Windows which part takes clicks. Sizes live in `src/Overlay.tsx` and `PILL_WINDOW` in `lib.rs`.
+- Save settings through `useSettings().save`. It reads the stored settings first, so a finished download is not lost.
+- Checks: `npm run build`, `npm run test:native`. Look at every changed page in light and dark, and at 760 x 560.
+- When changing lists or menus, check expanded raw dictations and long microphone names at the minimum window size.
+- The interface is in English, with short, plain words.

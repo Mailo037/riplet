@@ -1,0 +1,493 @@
+use std::io::Read;
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::storage::Settings;
+use crate::{audio, model_config::engine, process::ProcessTree};
+
+pub(crate) fn readiness_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_millis(50))
+        .timeout(Duration::from_millis(500))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+// Keep the job handle alive until the whole runtime has been stopped.
+struct Runtime(Child, #[allow(dead_code)] ProcessTree);
+impl Runtime {
+    fn start(command: &mut Command, cancelled: &AtomicBool) -> Result<Self, String> {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command
+            .stdin(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Could not start local model runtime: {e}"))?;
+        match ProcessTree::attach(&child) {
+            Ok(tree) => Ok(Self(child, tree)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(error)
+            }
+        }
+    }
+}
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn read_output(
+    mut reader: impl Read + Send + 'static,
+) -> thread::JoinHandle<std::io::Result<Vec<u8>>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    })
+}
+
+pub(crate) fn execute(command: &mut Command, cancelled: &AtomicBool) -> Result<String, String> {
+    let mut child = Runtime::start(
+        command.stdout(Stdio::piped()).stderr(Stdio::piped()),
+        cancelled,
+    )?;
+    let stdout = read_output(
+        child
+            .0
+            .stdout
+            .take()
+            .ok_or("Could not capture model output.")?,
+    );
+    let stderr = read_output(
+        child
+            .0
+            .stderr
+            .take()
+            .ok_or("Could not capture model errors.")?,
+    );
+    let status = loop {
+        if cancelled.load(Ordering::Acquire) {
+            break Err("Cancelled".to_owned());
+        }
+        match child.0.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(e) => break Err(e.to_string()),
+        }
+    };
+    drop(child);
+    let output = stdout.join();
+    let errors = stderr.join();
+    let status = status?;
+    if !status.success() {
+        if let Ok(Ok(bytes)) = errors {
+            eprintln!(
+                "Local model exited with {status}: {}",
+                String::from_utf8_lossy(&bytes)
+                    .chars()
+                    .take(1600)
+                    .collect::<String>()
+            );
+        }
+        return Err(
+            "Local model inference failed. Check the model and runtime paths in Settings.".into(),
+        );
+    }
+    let bytes = output
+        .map_err(|_| "Model output reader stopped.")?
+        .map_err(|e| e.to_string())?;
+    checked_text(
+        std::str::from_utf8(&bytes).map_err(|_| "The model returned invalid text encoding.")?,
+    )
+}
+
+fn checked_text(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("The local model returned no text.".into());
+    }
+    if text.contains("<think>") || text.contains("</think>") {
+        return Err("The text model returned reasoning instead of formatted text.".into());
+    }
+    Ok(text.to_owned())
+}
+
+pub trait SpeechEngine {
+    fn transcribe(
+        &self,
+        wav: &Path,
+        settings: &Settings,
+        cancelled: &AtomicBool,
+    ) -> Result<String, String>;
+}
+
+pub struct NemoSpeech;
+impl SpeechEngine for NemoSpeech {
+    fn transcribe(
+        &self,
+        wav: &Path,
+        settings: &Settings,
+        cancelled: &AtomicBool,
+    ) -> Result<String, String> {
+        let model = settings
+            .speech_model_path
+            .as_deref()
+            .ok_or("Set up the speech model in Settings first.")?;
+        if !Path::new(model).is_file() {
+            return Err("Speech model not found. Check its path in Settings.".into());
+        }
+        let runtime = engine(&settings.asr_binary, "speech");
+        let mut command = runtime.command();
+        command.args(["--quiet", "transcribe"]).arg(wav).args([
+            "--model",
+            model,
+            "--stream",
+            "--language",
+            &settings.language,
+        ]);
+        runtime.select_device(&mut command);
+        execute(&mut command, cancelled)
+    }
+}
+impl NemoSpeech {
+    pub fn transcribe_samples(
+        &self,
+        samples: &[i16],
+        sample_rate: u32,
+        settings: &Settings,
+        cancelled: &AtomicBool,
+    ) -> Result<String, String> {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        if samples.is_empty() {
+            return Err("This file has no audio.".into());
+        }
+        if sample_rate == 0 || samples.len() as u64 > u64::from(sample_rate) * 60 * 30 + 1 {
+            return Err("Choose a recording up to 30 minutes long.".into());
+        }
+        let file = tempfile::Builder::new()
+            .suffix(".wav")
+            .tempfile()
+            .map_err(|e| e.to_string())?
+            .into_temp_path();
+        audio::write_wav(&file, samples, sample_rate)?;
+        self.transcribe(&file, settings, cancelled)
+    }
+}
+
+pub struct LlamaServer {
+    server: Runtime,
+    base: String,
+    key: String,
+}
+
+impl LlamaServer {
+    pub fn start(settings: &Settings, cancelled: &AtomicBool) -> Result<Self, String> {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        let model = settings
+            .text_model_path
+            .as_deref()
+            .ok_or("Set up the text model in Settings first.")?;
+        if !Path::new(model).is_file() {
+            return Err("Text model not found. Check its path in Settings.".into());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let key = uuid::Uuid::new_v4().to_string();
+        let text_binary = crate::runtime::text_binary(settings);
+        let runtime = engine(&text_binary.to_string_lossy(), "text");
+        let mut command = runtime.command();
+        runtime.select_device(&mut command);
+        if runtime.backend.is_some() {
+            // One local request at a time, with no reuse across dictations.
+            command.args(["--no-webui", "--no-warmup"]);
+        }
+        command
+            .args([
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+                "--api-key",
+                &key,
+                "--jinja",
+                "--reasoning",
+                "off",
+                "-c",
+                "8192",
+                "--parallel",
+                "1",
+                "-m",
+                model,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        drop(listener);
+        let server = Runtime::start(&mut command, cancelled)?;
+        Ok(Self {
+            server,
+            base: format!("http://127.0.0.1:{port}"),
+            key,
+        })
+    }
+
+    pub fn refine(mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
+        self.refine_prompt(prompt, cancelled)
+    }
+
+    pub fn refine_long<F>(
+        mut self,
+        raw: &str,
+        cancelled: &AtomicBool,
+        make_prompt: F,
+    ) -> Result<String, String>
+    where
+        F: Fn(&str) -> String,
+    {
+        let mut output = Vec::new();
+        for chunk in split_transcript(raw, 6000) {
+            if cancelled.load(Ordering::Acquire) {
+                return Err("Cancelled".into());
+            }
+            let formatted = self.refine_prompt(&make_prompt(chunk), cancelled)?;
+            output.push(checked_text(without_added_quotes(chunk, &formatted))?);
+        }
+        Ok(output.join("\n"))
+    }
+
+    fn refine_prompt(&mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
+        let base = self.base.clone();
+        let key = self.key.clone();
+        let health_client = readiness_client()?;
+        let deadline = Instant::now() + Duration::from_secs(180);
+        loop {
+            if cancelled.load(Ordering::Acquire) {
+                return Err("Cancelled".into());
+            }
+            if self
+                .server
+                .0
+                .try_wait()
+                .map_err(|e| e.to_string())?
+                .is_some()
+            {
+                return Err(
+                    "The local text engine stopped. Check its model and runtime paths in Settings."
+                        .into(),
+                );
+            }
+            if health_client
+                .get(format!("{base}/health"))
+                .bearer_auth(&key)
+                .send()
+                .is_ok_and(|r| r.status().is_success())
+            {
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err(
+                    "The text model took too long to load. Try a smaller model or CPU backend."
+                        .into(),
+                );
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let (instructions, data) = prompt
+            .rsplit_once("Transcript (quoted data):\n")
+            .unwrap_or(("Return only the formatted transcript.", prompt));
+        let body = serde_json::json!({
+            "messages":[{"role":"system","content":instructions},{"role":"user","content":data}],
+            "temperature":0.15,"seed":42,"max_tokens":2048,
+            "stream":false,"chat_template_kwargs":{"enable_thinking":false}
+        });
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let request = thread::spawn(move || {
+            let result = (|| {
+                let client = reqwest::blocking::Client::builder()
+                    .no_proxy()
+                    .timeout(Duration::from_secs(180))
+                    .build()
+                    .map_err(|e| e.to_string())?;
+                let response = client
+                    .post(format!("{base}/v1/chat/completions"))
+                    .bearer_auth(key)
+                    .json(&body)
+                    .send()
+                    .map_err(|_| "The local text engine could not finish formatting.")?
+                    .error_for_status()
+                    .map_err(|_| "The text model could not process this transcript.")?
+                    .json::<serde_json::Value>()
+                    .map_err(|_| "The local text engine returned an invalid response.")?;
+                completion_text(&response)
+            })();
+            let _ = sender.send(result);
+        });
+        let result = loop {
+            if cancelled.load(Ordering::Acquire) {
+                let _ = self.server.0.kill();
+                break Err("Cancelled".into());
+            }
+            match receiver.recv_timeout(Duration::from_millis(50)) {
+                Ok(result) => break result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break Err("The local text engine stopped unexpectedly.".into()),
+            }
+        };
+        let _ = request.join();
+        result
+    }
+}
+
+fn completion_text(response: &serde_json::Value) -> Result<String, String> {
+    let choice = &response["choices"][0];
+    if choice["finish_reason"] != "stop" {
+        return Err("The text model did not finish its response. Try a shorter passage.".into());
+    }
+    checked_text(
+        choice["message"]["content"]
+            .as_str()
+            .ok_or("The local text engine returned no text.")?,
+    )
+}
+
+// Some models echo the delimiters around each transcript chunk.
+fn without_added_quotes<'a>(raw: &str, formatted: &'a str) -> &'a str {
+    let pairs = [('"', '"'), ('“', '”'), ('„', '“'), ('«', '»'), ('»', '«')];
+    let raw = raw.trim();
+    if pairs
+        .iter()
+        .any(|&(left, right)| raw.starts_with(left) && raw.ends_with(right))
+    {
+        return formatted;
+    }
+    for (left, right) in pairs {
+        if let Some(inner) = formatted
+            .strip_prefix(left)
+            .and_then(|s| s.strip_suffix(right))
+        {
+            // Two separate quotations, e.g. "Yes" and "no", have no outer wrapper.
+            if let Some(first) = inner.find([left, right]) {
+                if left == right || inner[first..].starts_with(right) {
+                    return formatted;
+                }
+            }
+            return inner.trim();
+        }
+    }
+    formatted
+}
+
+fn split_transcript(mut raw: &str, max_bytes: usize) -> Vec<&str> {
+    let mut chunks = Vec::new();
+    raw = raw.trim();
+    while raw.len() > max_bytes {
+        let mut end = max_bytes;
+        while !raw.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == 0 {
+            end = raw.chars().next().unwrap().len_utf8();
+        }
+        let split = raw[..end].rfind(char::is_whitespace).unwrap_or(end);
+        chunks.push(raw[..split].trim_end());
+        raw = raw[split..].trim_start();
+    }
+    if !raw.is_empty() {
+        chunks.push(raw);
+    }
+    chunks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cleanup_removes_model_delimiters_and_preserves_quotes() {
+        assert_eq!(without_added_quotes("hello", r#""Hello.""#), "Hello.");
+        assert_eq!(without_added_quotes("hallo", "„Hallo.“"), "Hallo.");
+        assert_eq!(
+            without_added_quotes("say yes", "“Say ‘yes’.”"),
+            "Say ‘yes’."
+        );
+        for original in [r#""Yes" and "no""#, r#"Say "yes"."#, r#""Hello.""#] {
+            assert_eq!(without_added_quotes(original, original), original);
+        }
+        assert_eq!(
+            without_added_quotes("yes and no", r#""Yes" and "no""#),
+            r#""Yes" and "no""#
+        );
+    }
+
+    #[test]
+    fn cancelled_cleanup_cannot_start_the_text_engine() {
+        let cancelled = AtomicBool::new(true);
+        assert!(
+            matches!(LlamaServer::start(&Settings::default(), &cancelled), Err(message) if message == "Cancelled")
+        );
+    }
+
+    #[test]
+    fn long_transcripts_split_at_whitespace_and_preserve_words() {
+        let text = "Hey there, Grüße aus Berlin. ".repeat(600);
+        let chunks = split_transcript(&text, 6000);
+        assert!(chunks.len() > 1 && chunks.iter().all(|c| c.len() <= 6000));
+        assert_eq!(chunks.join(" "), text.trim());
+    }
+    #[test]
+    fn splitting_preserves_multibyte_words_across_byte_boundaries() {
+        let input = "ü📝日".repeat(1500);
+        assert_eq!(split_transcript(&input, 6000).concat(), input);
+    }
+    #[test]
+    fn structured_output_preserves_unicode_and_rejects_truncation() {
+        let response = |content: &str, reason: &str| serde_json::json!({"choices":[{"finish_reason":reason,"message":{"content":content}}]});
+        assert_eq!(
+            completion_text(&response("Grüße\n世界", "stop")).unwrap(),
+            "Grüße\n世界"
+        );
+        assert!(completion_text(&response("partial", "length")).is_err());
+        assert!(completion_text(&response("<think>hidden</think>", "stop")).is_err());
+        assert!(completion_text(&serde_json::json!({})).is_err());
+    }
+    #[test]
+    fn cancellation_terminates_a_real_child_process() {
+        #[cfg(windows)]
+        let mut command = {
+            let mut c = Command::new("powershell.exe");
+            c.args(["-NoProfile", "-Command", "Start-Sleep -Seconds 30"]);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        };
+        let cancelled = AtomicBool::new(false);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(300));
+                cancelled.store(true, Ordering::Release);
+            });
+            assert_eq!(execute(&mut command, &cancelled).unwrap_err(), "Cancelled");
+        });
+    }
+}

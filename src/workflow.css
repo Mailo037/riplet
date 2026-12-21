@@ -1,0 +1,29 @@
+/* Keep the original and the proposed text independently readable, even for long files. */
+dialog.review-dialog {
+  width: min(840px, calc(100vw - 64px));
+  max-height: calc(100vh - 64px);
+  padding: var(--s5);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  animation: rise var(--calm) var(--ease);
+}
+.review-dialog::backdrop { background: var(--shade); }
+.review-dialog .section-heading { justify-content: flex-start; margin-bottom: var(--s1); }
+.review-dialog #review-hint { color: var(--ink-2); }
+.review-dialog #review-hint.warning { color: var(--danger); }
+.review-columns { display: flex; gap: var(--s3); margin-block: var(--s4); }
+.review-columns section { flex: 1; min-width: 0; padding: var(--s4); }
+.review-columns h3 { margin-bottom: var(--s2); color: var(--ink-3); font-size: var(--small); font-weight: 600; }
+.review-columns p { max-height: min(42vh, 480px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--read); cursor: text; border-radius: var(--radius-sm); transition: background var(--quick); }
+.review-columns p:focus-visible { background: var(--lift); }
+.review-dialog .actions > :first-child { margin-right: auto; }
+.sidebar .nav-link:disabled { opacity: .5; }
+.file-progress { display: flex; align-items: center; gap: var(--s3); padding-right: var(--s2); color: var(--ink-2); }
+.file-progress .button { height: 28px; padding-inline: var(--s3); font-size: var(--small); }
+.transcribe-options { display: grid; gap: var(--s2); font-size: var(--body); color: var(--ink-2); }
+.transcribe-options .select { width: 144px; }
+.pill .pill-pause { margin-left: var(--s2); }
+.pill.paused .pill-record i { animation: none; }
+.pill.paused .pill-wave { opacity: .45; }

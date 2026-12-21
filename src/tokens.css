@@ -1,0 +1,22 @@
+/* Every colour, size and speed. Parts use only these. See design.md. */
+:root {
+  --bg: #ececea; --surface: #fafaf9; --tile: #f0f0ee; --lift: #e4e4e1;
+  --ink: #1a1a1b; --accent: #f0a43a; --on-accent: #1a1a1b; --danger: #b5362a; --shade: #0005;
+  --ink-2: color-mix(in srgb, var(--ink) 74%, transparent);
+  --ink-3: color-mix(in srgb, var(--ink) 66%, transparent);
+  --ink-4: color-mix(in srgb, var(--ink) 20%, transparent);
+  --row-hover: color-mix(in srgb, var(--tile) 55%, var(--lift));
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --radius: 12px; --radius-sm: 6px; --radius-in: calc(var(--radius) - var(--s1));
+  --control: 36px; --row: 48px; --bar: 40px;
+  --row-inset: calc((var(--row) - var(--control)) / 2);
+  --small: 13px; --body: 14px; --read: 16px; --heading: 17px; --count: 20px; --title: 22px;
+  --font: 'Figtree Variable', 'Segoe UI', sans-serif;
+  --ease: cubic-bezier(.22, .8, .3, 1); --quick: 150ms; --calm: 240ms;
+  color-scheme: light;
+}
+[data-theme='dark'] {
+  --bg: #0d0d0e; --surface: #151516; --tile: #1e1e20; --lift: #2b2b2e;
+  --ink: #f3f3f4; --danger: #ff8375; --shade: #000a;
+  color-scheme: dark;
+}

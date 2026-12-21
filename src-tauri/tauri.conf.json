@@ -1,0 +1,87 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Riplet",
+  "version": "0.1.0",
+  "identifier": "app.riplet.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Riplet",
+        "decorations": false,
+        "devtools": false,
+        "width": 990,
+        "height": 710,
+        "minWidth": 760,
+        "minHeight": 560,
+        "backgroundColor": "#ececea"
+      },
+      {
+        "label": "overlay",
+        "create": false,
+        "title": "Riplet dictation",
+        "url": "index.html#/overlay",
+        "width": 440,
+        "height": 190,
+        "decorations": false,
+        "devtools": false,
+        "shadow": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "visible": false,
+        "resizable": false,
+        "backgroundColor": "#00000000"
+      },
+      {
+        "label": "scratchpad",
+        "create": false,
+        "title": "Riplet scratchpad",
+        "url": "index.html#/scratchpad",
+        "width": 440,
+        "height": 560,
+        "minWidth": 320,
+        "minHeight": 300,
+        "decorations": false,
+        "devtools": false,
+        "visible": false,
+        "backgroundColor": "#ececea"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE2RTMyQUVGRDQ4ODE3NEMKUldSTUY0alU3eXJqcHIyMmJjOTJianV1LzRSc0czYndsTFhKYnFuc3Q3L1JDd3NzaHkrazRKcGwK",
+      "endpoints": [
+        "https://github.com/Mailo037/riplet/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

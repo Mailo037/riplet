@@ -1,0 +1,569 @@
+use super::*;
+use crate::windows::{self, Action};
+use std::path::PathBuf;
+
+#[derive(Default, Clone)]
+pub(super) enum Task {
+    #[default]
+    Dictate,
+    Translate,
+    Edit(String),
+    Import,
+    Retry(String),
+}
+
+#[derive(Clone, Serialize)]
+pub(super) struct Review {
+    id: String,
+    kind: &'static str,
+    original: String,
+    result: String,
+    inserts: bool,
+    #[serde(skip)]
+    language: String,
+    #[serde(skip)]
+    method: String,
+    #[serde(skip)]
+    target: isize,
+}
+
+impl Task {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Dictate => "dictate",
+            Self::Translate => "translate",
+            Self::Edit(_) => "edit",
+            Self::Import => "import",
+            Self::Retry(_) => "retry",
+        }
+    }
+}
+
+fn trigger(s: &str) -> String {
+    s.trim()
+        .trim_end_matches(['.', ',', '?', '!', ' '])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn configure_mode(settings: &mut Settings, task: &Task, style: &str) {
+    if matches!(task, Task::Translate | Task::Edit(_))
+        || matches!(style, "formal" | "chat" | "default")
+    {
+        settings.fast_mode = false;
+    } else if style == "verbatim" {
+        settings.fast_mode = true;
+    }
+}
+
+fn insert_text(
+    app: &tauri::AppHandle,
+    target: isize,
+    text: &str,
+    method: &str,
+) -> Result<(), String> {
+    if is_scratch(app, target) {
+        app.emit_to("scratchpad", "scratchpad-insert", text)
+            .map_err(|e| e.to_string())
+    } else {
+        windows::insert(target, text, method)
+    }
+}
+
+impl DictationManager {
+    pub(super) fn start_task(
+        self: &Arc<Self>,
+        app: &tauri::AppHandle,
+        target: isize,
+        task: Task,
+    ) -> Result<(), String> {
+        if self.worker_running.load(Ordering::Acquire) {
+            return Err("The previous dictation is stopping. Try again shortly.".into());
+        }
+        let target = if is_scratch(app, target) {
+            target
+        } else {
+            windows::insertion_target(target)
+        };
+        let settings = self.configure(app, target, task)?;
+        self.start(app, target, settings)
+    }
+
+    pub(super) fn configure(
+        &self,
+        app: &tauri::AppHandle,
+        target: isize,
+        mut task: Task,
+    ) -> Result<Settings, String> {
+        let mut settings = self.storage.get_settings()?;
+        let style = if matches!(task, Task::Dictate) {
+            windows::process_name(target)
+                .and_then(|name| settings.app_styles.get(&name.to_lowercase()).cloned())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        configure_mode(&mut settings, &task, &style);
+        let models = model_config::model_status(&settings);
+        if !models.speech {
+            return Err("Download a speech model in Settings.".into());
+        }
+        if !settings.fast_mode && !models.text {
+            return Err("Download a text model or turn on Fast mode for plain dictation.".into());
+        }
+        if matches!(task, Task::Edit(_)) {
+            if target == 0 || is_scratch(app, target) || !settings.voice_edit {
+                return Err("Select text in another app and enable Voice edit first.".into());
+            }
+            let selected = windows::selected_text(target)?;
+            if selected.trim().is_empty() || selected.chars().count() > 4000 {
+                return Err("Select between 1 and 4,000 characters.".into());
+            }
+            task = Task::Edit(selected);
+        }
+        if matches!(task, Task::Translate) && settings.translation == "off" {
+            return Err("Choose a translation language first.".into());
+        }
+        let mut state = self.snapshot.lock().map_err(|e| e.to_string())?;
+        state.mode = task.name().to_string();
+        state.task = task;
+        state.style = style;
+        Ok(settings)
+    }
+
+    pub(super) fn process_text(
+        &self,
+        app: &tauri::AppHandle,
+        raw: String,
+        settings: Settings,
+        audio: Option<(Vec<i16>, u32)>,
+    ) -> Result<(), String> {
+        if raw.trim().is_empty() {
+            return Err("No speech was recognized. Try again.".into());
+        }
+        let (task, style) = {
+            let mut s = self.snapshot.lock().map_err(|e| e.to_string())?;
+            if self.cancelled.load(Ordering::Acquire) {
+                return Err("Cancelled".into());
+            }
+            s.raw_transcript = raw.clone();
+            (std::mem::take(&mut s.task), s.style.clone())
+        };
+        let target = *self.target.lock().map_err(|e| e.to_string())?;
+        let normal = matches!(task, Task::Dictate);
+        // Keep a recoverable draft before formatting. Reviews stay in memory until accepted.
+        let id = if normal {
+            Some(self.storage.commit_draft(&settings.language, &raw, "raw")?)
+        } else {
+            None
+        };
+        let snippet = if normal && raw.len() < 1024 {
+            let key = trigger(&raw);
+            self.storage
+                .list_snippets()?
+                .into_iter()
+                .find(|e| !key.is_empty() && trigger(&e.phrase) == key)
+                .map(|e| e.replacement)
+        } else {
+            None
+        };
+        let refine = snippet.is_none() && !settings.fast_mode;
+        if refine {
+            self.transition(app, Phase::Refining)?;
+        }
+        // Release the PCM before loading the text model, even when audio saving is off.
+        if let Some((samples, rate)) = audio {
+            if let Some(id) = id.filter(|_| settings.keep_audio) {
+                if let Err(e) = keep_recording(app, &samples, rate)
+                    .and_then(|name| self.storage.set_history_audio(id, &name))
+                {
+                    eprintln!("Could not keep recording: {e}");
+                }
+            }
+        }
+        let result = if refine {
+            let dict = self.storage.list_dictionary()?;
+            let model_settings = if matches!(task, Task::Translate) {
+                let mut selected = settings.clone();
+                if let Some(path) = crate::model_config::preferred_translation_model(&settings) {
+                    selected.text_model_path = Some(path);
+                }
+                selected
+            } else {
+                settings.clone()
+            };
+            LlamaServer::start(&model_settings, &self.cancelled).and_then(|model| match &task {
+                Task::Edit(original) => {
+                    model.refine(&prompt::edit(original, &raw), &self.cancelled)
+                }
+                Task::Translate => model.refine_long(&raw, &self.cancelled, |chunk| {
+                    prompt::translate(chunk, &settings.translation)
+                }),
+                _ => model.refine_long(&raw, &self.cancelled, |chunk| {
+                    prompt::styled(chunk, &dict, &style)
+                }),
+            })
+        } else {
+            Ok(snippet.unwrap_or_else(|| raw.clone()))
+        };
+        let text = match result {
+            Ok(text) => text,
+            Err(e) => {
+                if let Some(id) = id {
+                    self.storage.update_history(
+                        id,
+                        "",
+                        if e == "Cancelled" {
+                            "cancelled"
+                        } else {
+                            "refinement_failed"
+                        },
+                    )?;
+                }
+                return Err(e);
+            }
+        };
+        let mut s = self.snapshot.lock().map_err(|e| e.to_string())?;
+        if self.cancelled.load(Ordering::Acquire) {
+            if let Some(id) = id {
+                self.storage.update_history(id, "", "cancelled")?;
+            }
+            return Err("Cancelled".into());
+        }
+        s.final_text = text.clone();
+        if let Some(id) = id {
+            self.storage.update_history(id, &text, "refined")?;
+            if target == 0 {
+                s.phase.transition(Phase::Completed)?;
+                drop(s);
+                self.storage.update_history(id, &text, "preview")?;
+                self.publish(app);
+            } else {
+                s.phase.transition(Phase::Inserting)?;
+                drop(s);
+                self.publish(app);
+                if let Err(e) = insert_text(app, target, &text, &settings.paste_method) {
+                    self.storage.update_history(id, &text, "insertion_failed")?;
+                    return Err(e);
+                }
+                self.storage.update_history(id, &text, "completed")?;
+                self.transition(app, Phase::Completed)?;
+            }
+        } else {
+            let kind = task.name();
+            let original = match task {
+                Task::Edit(input) | Task::Retry(input) => input,
+                _ => raw,
+            };
+            s.review = Some(Review {
+                id: uuid::Uuid::new_v4().to_string(),
+                kind,
+                original,
+                result: text,
+                inserts: target != 0,
+                language: settings.language.clone(),
+                target,
+                method: settings.paste_method.clone(),
+            });
+            s.phase.transition(Phase::Completed)?;
+            drop(s);
+            self.publish(app);
+            show_main(app);
+        }
+        Ok(())
+    }
+
+    pub(super) fn handle(
+        self: &Arc<Self>,
+        app: &tauri::AppHandle,
+        action: windows::Action,
+    ) -> Result<(), String> {
+        if matches!(action, Action::Cancel) {
+            return self.cancel(app);
+        }
+        let _lock = self.controls.lock().map_err(|e| e.to_string())?;
+        let (phase, review) = {
+            let s = self.snapshot.lock().map_err(|e| e.to_string())?;
+            (s.phase, s.review.is_some())
+        };
+        if review {
+            show_main(app);
+            return Ok(());
+        }
+        if phase == Phase::Recording {
+            return if matches!(
+                action,
+                Action::Stop | Action::Toggle(_) | Action::Translate(_) | Action::Edit(_)
+            ) {
+                self.stop(app)
+            } else {
+                Ok(())
+            };
+        }
+        if !matches!(
+            phase,
+            Phase::Idle | Phase::Completed | Phase::Cancelled | Phase::Error
+        ) {
+            return Ok(());
+        }
+        match action {
+            Action::PasteLast(target) => {
+                let text = self.storage.last_dictation()?;
+                if is_scratch(app, target) {
+                    app.emit_to("scratchpad", "scratchpad-insert", text)
+                        .map_err(|e| e.to_string())
+                } else {
+                    windows::insert(
+                        windows::insertion_target(target),
+                        &text,
+                        &self.storage.get_settings()?.paste_method,
+                    )
+                }
+            }
+            Action::Start(t) | Action::Toggle(t) => self.start_task(app, t, Task::Dictate),
+            Action::Edit(t) => self.start_task(app, t, Task::Edit(String::new())),
+            Action::Translate(t) => self.start_task(app, t, Task::Translate),
+            Action::Cancel | Action::Stop => Ok(()),
+        }
+    }
+}
+
+pub(super) fn is_scratch(app: &tauri::AppHandle, target: isize) -> bool {
+    #[cfg(windows)]
+    {
+        target != 0
+            && app
+                .get_webview_window("scratchpad")
+                .and_then(|w| w.hwnd().ok())
+                .is_some_and(|h| h.0 as isize == target)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, target);
+        false
+    }
+}
+
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        windows::set_webview_suspended(&w, false);
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+pub(super) fn pause_dictation(
+    app: tauri::AppHandle,
+    state: &DictationManager,
+) -> Result<(), String> {
+    let _lock = state.controls.lock().map_err(|e| e.to_string())?;
+    let mut s = state.snapshot.lock().map_err(|e| e.to_string())?;
+    if s.phase != Phase::Recording {
+        return Err("Start a recording first.".into());
+    }
+    let paused = !s.paused;
+    state
+        .capture
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_mut()
+        .ok_or("Recording stopped.")?
+        .set_paused(paused)?;
+    s.paused = paused;
+    drop(s);
+    state.publish(&app);
+    Ok(())
+}
+
+pub(super) async fn finish_review(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: String,
+    accept: bool,
+) -> Result<(), String> {
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lock = manager.controls.lock().map_err(|e| e.to_string())?;
+        let r = manager
+            .snapshot
+            .lock()
+            .map_err(|e| e.to_string())?
+            .review
+            .clone()
+            .filter(|r| r.id == id)
+            .ok_or("This preview is no longer available.")?;
+        if accept {
+            match r.kind {
+                "edit" => windows::replace_selection(r.target, &r.original, &r.result, &r.method)?,
+                "translate" if r.target != 0 => insert_text(&app, r.target, &r.result, &r.method)?,
+                _ => (),
+            }
+            // Never store another app's selected text or the voice instruction.
+            let (raw, status) = match r.kind {
+                "edit" => ("", "edited"),
+                "translate" => (r.original.as_str(), "translated"),
+                "retry" => ("", "retranscribed"),
+                _ => ("", "imported"),
+            };
+            let mut snapshot = manager.snapshot.lock().map_err(|e| e.to_string())?;
+            let saved = manager.storage.add_history(
+                &r.language,
+                if matches!(status, "imported" | "retranscribed") {
+                    &snapshot.raw_transcript
+                } else {
+                    raw
+                },
+                &r.result,
+                status,
+            );
+            // Keep a failed save available for retry unless text was already inserted.
+            if let Err(e) = &saved {
+                if !r.inserts {
+                    return Err(e.clone());
+                }
+            }
+            *snapshot = Snapshot::default();
+            drop(snapshot);
+            manager.publish(&app);
+            let _ = app.emit("history-changed", ());
+            saved.map_err(|e| format!("Text inserted. Could not save it in History. {e}"))?;
+        } else {
+            *manager.snapshot.lock().map_err(|e| e.to_string())? = Snapshot::default();
+            manager.publish(&app);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn process_file(
+    app: &tauri::AppHandle,
+    manager: &Arc<DictationManager>,
+    path: PathBuf,
+    task: Task,
+    language: Option<String>,
+) -> Result<(), String> {
+    {
+        let _lock = manager.controls.lock().map_err(|e| e.to_string())?;
+        let mut s = manager.snapshot.lock().map_err(|e| e.to_string())?;
+        if manager.worker_running.load(Ordering::Acquire)
+            || s.review.is_some()
+            || !matches!(
+                s.phase,
+                Phase::Idle | Phase::Completed | Phase::Error | Phase::Cancelled
+            )
+        {
+            return Err("Finish the current dictation first.".into());
+        }
+        manager.worker_running.store(true, Ordering::Release);
+        manager.cancelled.store(false, Ordering::Release);
+        *manager.target.lock().map_err(|e| e.to_string())? = 0;
+        *s = Snapshot {
+            phase: Phase::Starting,
+            ..Default::default()
+        };
+    }
+    let result = (|| {
+        let mut settings = manager.configure(app, 0, task)?;
+        streaming::release_warm_server();
+        if let Some(language) = language {
+            settings.language = language;
+        }
+        manager.transition(app, Phase::FinalizingAsr)?;
+        let (samples, rate) = audio::decode_file(&path, &manager.cancelled)?;
+        let raw = NemoSpeech.transcribe_samples(&samples, rate, &settings, &manager.cancelled)?;
+        drop(samples);
+        manager.process_text(app, raw, settings, None)
+    })();
+    if let Err(e) = &result {
+        if !manager.cancelled.load(Ordering::Acquire) {
+            manager.fail(app, e.clone())
+        }
+    }
+    manager.worker_running.store(false, Ordering::Release);
+    result
+}
+
+pub(super) async fn import_audio(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    path: Option<PathBuf>,
+) -> Result<(), String> {
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = match path {
+            Some(p) => p,
+            None => match windows::pick_audio()? {
+                Some(p) => p,
+                None => return Ok(()),
+            },
+        };
+        process_file(&app, &manager, file, Task::Import, None)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub(super) async fn retranscribe(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+    language: String,
+) -> Result<(), String> {
+    if !matches!(language.as_str(), "auto" | "de-DE" | "en-US") {
+        return Err("Choose a supported language.".into());
+    }
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let entry = manager.storage.get_history(id)?;
+        let path = recording_path(
+            &app,
+            &manager
+                .storage
+                .history_audio(id)?
+                .ok_or("This entry has no audio.")?,
+        )?;
+        let previous = if entry.final_text.is_empty() {
+            entry.raw_transcript
+        } else {
+            entry.final_text
+        };
+        process_file(&app, &manager, path, Task::Retry(previous), Some(language))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn text_tasks_override_fast_mode_and_keep_warm_setting() {
+        for task in [Task::Translate, Task::Edit(String::new()), Task::Dictate] {
+            let mut s = Settings::default();
+            s.fast_mode = true;
+            s.warm_minutes = 5;
+            let style = if matches!(task, Task::Dictate) {
+                "formal"
+            } else {
+                ""
+            };
+            configure_mode(&mut s, &task, style);
+            assert!(!s.fast_mode);
+            assert_eq!(s.warm_minutes, 5);
+        }
+        let mut s = Settings::default();
+        configure_mode(&mut s, &Task::Dictate, "verbatim");
+        assert!(s.fast_mode);
+    }
+
+    #[test]
+    fn snippet_is_a_whole_utterance() {
+        assert_eq!(trigger(" Meine   SIGNATUR! "), trigger("meine Signatur"));
+        assert_ne!(trigger("Bitte meine Signatur"), trigger("meine Signatur"));
+    }
+}

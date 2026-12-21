@@ -1,0 +1,178 @@
+import { check } from '@tauri-apps/plugin-updater';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+
+export interface Review {
+  id: string;
+  kind: 'edit' | 'translate' | 'import' | 'retry';
+  inserts: boolean;
+  original: string;
+  result: string;
+}
+
+export interface Snapshot {
+  paused?: boolean;
+  review?: Review | null;
+  mode?: string;
+  phase: string;
+  raw_transcript: string;
+  final_text: string;
+  error: string | null;
+}
+
+export interface HistoryEntry {
+  id: number;
+  created_at: string;
+  language: string;
+  raw_transcript: string;
+  final_text: string;
+  status: string;
+  has_audio: boolean;
+}
+
+export interface HomeHistory {
+  entries: HistoryEntry[];
+  counts: [date: string, words: number][];
+}
+
+export interface DictionaryEntry {
+  id: number;
+  phrase: string;
+  replacement: string;
+  enabled: boolean;
+}
+
+export interface Settings {
+  language: string;
+  microphone: string | null;
+  shortcut: string;
+  speech_model_path: string | null;
+  text_model_path: string | null;
+  asr_binary: string;
+  llama_binary: string;
+  overlay_preview: boolean;
+  compact_overlay: boolean;
+  overlay_over_fullscreen: boolean;
+  shortcut_mode: 'toggle' | 'hold' | 'hybrid';
+  paste_method: 'direct' | 'clipboard';
+  fast_mode: boolean;
+  autostart: boolean;
+  duck_audio: boolean;
+  keep_audio: boolean;
+  history_days: number;
+  audio_days: number;
+  warm_minutes: number;
+  translation: 'off' | 'en' | 'de';
+  voice_edit: boolean;
+  learn_corrections: boolean;
+  app_styles: Record<string, 'formal' | 'chat' | 'verbatim' | 'default'>;
+}
+
+export interface ModelStatus {
+  speech: boolean;
+  text: boolean;
+}
+
+export interface RuntimeStatus {
+  speech: { available: boolean; path: string; backend: string | null };
+  text: { available: boolean; path: string; backend: string | null };
+}
+
+export interface RecoverableRecording {
+  name: string;
+  bytes: number;
+}
+
+export type ModelKind = 'speech' | 'text';
+
+export interface ModelOption {
+  id: string;
+  kind: ModelKind;
+  label: string;
+  detail: string;
+  size: number;
+  path: string;
+  recommended: boolean;
+  installed: boolean;
+  active: boolean;
+}
+
+export interface ModelDownloadProgress {
+  kind: ModelKind;
+  downloaded: number;
+  total: number;
+  stage: string;
+}
+
+export const desktopAvailable = isTauri();
+
+export function errorMessage(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) return error.message;
+  return 'An unexpected desktop error occurred. Try again.';
+}
+
+export const api = {
+  checkForUpdates: () => check({ timeout: 20000 }),
+  installUpdate: (update: NonNullable<Awaited<ReturnType<typeof check>>>) =>
+    update.downloadAndInstall(undefined, { timeout: 300000 }),
+  minimizeWindow: () => getCurrentWindow().minimize(),
+  closeWindow: () => getCurrentWindow().close(),
+  pauseDictation: () => invoke<void>('pause_dictation'),
+  finishReview: (id: string, accept: boolean) => invoke<void>('finish_review', { id, accept }),
+  importAudio: (path?: string) => invoke<void>('import_audio', { path: path ?? null }),
+  retranscribe: (id: number, language: string) => invoke<void>('retranscribe', { id, language }),
+  onAudioDrop: (callback: (paths: string[]) => void) =>
+    getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === 'drop') callback(payload.paths);
+    }),
+  onScratchpadInsert: (callback: (text: string) => void) =>
+    listen<string>('scratchpad-insert', ({ payload }) => callback(payload)),
+  onHistoryChange: (callback: () => void) => listen('history-changed', callback),
+  onSettingsChange: (callback: () => void) => listen('settings-changed', callback),
+  onDictionaryChange: (callback: () => void) => listen('dictionary-changed', callback),
+  listSnippets: () => invoke<DictionaryEntry[]>('list_snippets'),
+  upsertSnippet: (phrase: string, replacement: string) => invoke<void>('upsert_snippet', { phrase, replacement }),
+  deleteSnippet: (id: number) => invoke<void>('delete_snippet', { id }),
+  getSnapshot: () => invoke<Snapshot>('get_snapshot'),
+  toggleDictation: () => invoke<void>('toggle_dictation'),
+  toggleDictationHere: () => invoke<void>('toggle_dictation_here'),
+  translateDictationHere: () => invoke<void>('translate_dictation_here'),
+  setOverlayArea: (width: number, height: number) => invoke<void>('set_overlay_area', { width, height }),
+  cancelDictation: () => invoke<void>('cancel_dictation'),
+  copyText: (text: string) => invoke<void>('copy_text', { text }),
+  homeHistory: () => invoke<HomeHistory>('home_history'),
+  listHistory: (query: string, offset: number, limit: number) =>
+    invoke<HistoryEntry[]>('list_history', { query, offset, limit }),
+  deleteHistory: (id: number) => invoke<void>('delete_history', { id }),
+  editHistory: (id: number, text: string) => invoke<void>('edit_history', { id, text }),
+  getHistoryAudio: (id: number) => invoke<ArrayBuffer | number[]>('get_history_audio', { id }),
+  reprocessHistory: (id: number) => invoke<void>('reprocess_history', { id }),
+  listRecoverable: () => invoke<RecoverableRecording[]>('list_recoverable_recordings'),
+  retryRecording: (name: string) => invoke<void>('retry_recording', { name }),
+  getScratchpad: () => invoke<string>('get_scratchpad'),
+  saveScratchpad: (content: string) => invoke<void>('save_scratchpad', { content }),
+  openScratchpad: () => invoke<void>('open_scratchpad'),
+  listDictionary: () => invoke<DictionaryEntry[]>('list_dictionary'),
+  upsertDictionary: (phrase: string, replacement: string) =>
+    invoke<void>('upsert_dictionary', { phrase, replacement }),
+  deleteDictionary: (id: number) => invoke<void>('delete_dictionary', { id }),
+  getSettings: () => invoke<Settings>('get_settings'),
+  saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
+  listMicrophones: () => invoke<string[]>('list_microphones'),
+  testMicrophone: (microphone: string | null) => invoke<{ peak: number; audio_detected: boolean }>('test_microphone', { microphone }),
+  getModelStatus: () => invoke<ModelStatus>('get_model_status'),
+  getRuntimeStatus: () => invoke<RuntimeStatus>('get_runtime_status'),
+  installRuntimes: (cpuOnly: boolean, pair: boolean) => invoke<[string, string] | null>('install_local_runtimes', { cpuOnly, pair }),
+  listModels: () => invoke<ModelOption[]>('list_models'),
+  downloadModel: (kind: ModelKind, model?: string) => invoke<string>('download_model', { kind, model: model ?? null }),
+  cancelModelDownload: () => invoke<void>('cancel_model_download'),
+  onModelDownloadProgress: (callback: (progress: ModelDownloadProgress) => void): Promise<UnlistenFn> =>
+    listen<ModelDownloadProgress>('model-download-progress', (event) => callback(event.payload)),
+  onDictationState: (callback: (snapshot: Snapshot) => void): Promise<UnlistenFn> =>
+    listen<Snapshot>('dictation-state', (event) => callback(event.payload)),
+  onMicrophoneLevel: (callback: (level: number) => void): Promise<UnlistenFn> =>
+    listen<number>('microphone-level', (event) => callback(event.payload)),
+};

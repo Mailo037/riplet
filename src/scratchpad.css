@@ -1,0 +1,27 @@
+.notes .learn-card {
+  display: grid;
+  gap: var(--s2);
+  margin: var(--s2) var(--s2) 0 0;
+  padding: var(--s3);
+}
+.notes .learn-card p {
+  overflow-wrap: anywhere;
+  max-height: 3em;
+  overflow-y: auto;
+  color: var(--ink-2);
+}
+.notes .learn-card .actions { justify-content: flex-end; }
+.note-controls {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  margin-top: var(--s2);
+  font-weight: 500;
+}
+.note-controls [role='status'] { flex: 1; }
+.note-controls .wave { height: var(--s5); }
+main.notes textarea { min-height: var(--s6); }
+main.notes { overflow: auto; }
+@media (max-height: 360px) {
+  .notes .learn-card { padding: var(--s2); gap: var(--s1); }
+}

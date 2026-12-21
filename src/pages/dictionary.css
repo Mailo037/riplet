@@ -1,0 +1,35 @@
+.page-heading.dictionary-heading { flex-wrap: wrap; }
+.snippet-help {
+  margin-bottom: var(--s4);
+  color: var(--ink-2);
+}
+.snippet-form.word-form { align-items: center; }
+.snippet-form.word-form .field { flex-basis: 100%; }
+.snippet-form.word-form textarea.field {
+  height: auto;
+  min-height: 6em;
+  padding-block: var(--s2);
+  resize: vertical;
+  line-height: 1.5;
+}
+.snippet-count {
+  margin-right: auto;
+  color: var(--ink-3);
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+}
+.snippet-list .line { height: auto; min-height: var(--row); }
+.snippet-list .words {
+  height: auto;
+  padding-block: var(--s3);
+  align-items: flex-start;
+}
+.snippet-list .words svg { margin-top: 2px; }
+.snippet-list .words .row-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}

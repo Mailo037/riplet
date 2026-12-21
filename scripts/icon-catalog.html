@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- Generated with npm run icons:catalog from scripts/icon-catalog.html and src/ui/iconCatalog.ts. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riplet icons</title>
+<style>
+/* license */
+@font-face { font-family: 'Figtree Variable'; font-weight: 300 900; src: url(data:font/woff2;base64,FONT_DATA) format('woff2'); }
+/* tokens */
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--ink-4) transparent; }
+body { margin: 0; color: var(--ink); background: var(--surface); font: 400 var(--body)/1.4 var(--font); }
+main { max-width: 960px; margin: auto; padding: var(--s4) var(--s5); }
+header, .bar, .options, .detail, .name { display: flex; align-items: center; gap: var(--s3); }
+header { justify-content: space-between; flex-wrap: wrap; }
+h1, h2, p { margin: 0; }
+h1 { font-size: var(--title); font-weight: 600; }
+h2 { color: var(--ink-2); font-size: var(--body); font-weight: 600; text-wrap: balance; }
+button, a { color: inherit; background: none; font: 500 var(--small)/1.3 var(--font); border: 0; cursor: pointer; text-decoration: none; transition: background var(--quick) var(--ease); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.options { gap: var(--s1); padding: var(--s1); border-radius: var(--radius); background: var(--tile); }
+.options button { min-height: var(--s6); padding: 0 var(--s3); border-radius: var(--radius-in); }
+.options button[aria-pressed=true] { background: var(--surface); }
+.detail { position: sticky; top: var(--s2); z-index: 1; margin: var(--s3) 0; padding: var(--s3) var(--s4) var(--s3) var(--s3); background: var(--tile); border-radius: var(--radius); gap: var(--s4); }
+#sample { flex: none; width: var(--mic); height: var(--mic); display: grid; place-items: center; background: var(--surface); border-radius: var(--radius); }
+#sample.primary { background: var(--accent); color: var(--on-accent); }
+#sample svg { width: var(--s6); height: var(--s6); }
+.name { margin-bottom: var(--s1); }
+strong { font-size: var(--heading); font-weight: 600; }
+#sizes { font-size: var(--small); color: var(--ink-3); }
+#usage { color: var(--ink-2); }
+a { margin-left: auto; flex: none; display: flex; align-items: center; gap: var(--s2); background: var(--lift); border-radius: var(--radius); padding: 0 var(--s3); min-height: var(--control); }
+a svg { width: 17px; height: 17px; }
+section { display: grid; grid-template-columns: 116px repeat(6, minmax(0, 1fr)); gap: var(--s2); align-items: center; margin-top: var(--s2); }
+section button { display: grid; justify-items: center; align-content: center; gap: var(--s1); background: var(--tile); border-radius: var(--radius); padding: var(--s1) 0; min-height: 68px; color: var(--ink); scroll-margin-top: 180px; }
+section button span { color: var(--ink-2); }
+section button[data-sizes=""] span { font-size: 12px; }
+section button[aria-pressed=true], button:hover, a:hover { background: var(--lift); }
+section svg { width: var(--size, 24px); height: var(--size, 24px); transition: width var(--quick) var(--ease), height var(--quick) var(--ease); }
+@media (max-width: 715px) {
+  main { padding: var(--s4); }
+  section { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: var(--s4); }
+  h2 { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  section { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .detail { display: grid; grid-template-columns: auto 1fr; gap: var(--s2); padding: var(--s3); }
+  .name { flex-wrap: wrap; gap: var(--s1) var(--s2); }
+  .bar { flex-wrap: wrap; gap: var(--s2); }
+  .options button { padding: 0 var(--s2); }
+  a { grid-column: 2; justify-self: start; margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Riplet icons</h1>
+    <div class="bar">
+      <div class="options" role="group" aria-label="Preview size">
+        <button data-size="16">16 px</button><button data-size="24">24 px</button><button data-size="36">36 px</button>
+      </div>
+      <div class="options" role="group" aria-label="Theme">
+        <button data-mode="light">Light</button><button data-mode="dark">Dark</button>
+      </div>
+    </div>
+  </header>
+  <div class="detail">
+    <div id="sample"></div>
+    <div aria-live="polite">
+      <div class="name"><strong id="title"></strong><span id="sizes"></span></div>
+      <p id="usage"></p>
+    </div>
+    <a id="save">Save SVG</a>
+  </div>
+  <!-- icons -->
+</main>
+<script>
+const find = selector => document.querySelector(selector);
+function options(selector, initial, change) {
+  const buttons = document.querySelectorAll(selector);
+  function choose(button) {
+    for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+    change(button);
+  }
+  for (const button of buttons) button.onclick = () => choose(button);
+  choose(find(initial));
+}
+options('[data-mode]', matchMedia('(prefers-color-scheme: dark)').matches ? '[data-mode=dark]' : '[data-mode=light]',
+  button => document.documentElement.dataset.theme = button.dataset.mode);
+options('[data-size]', '[data-size="24"]',
+  button => document.documentElement.style.setProperty('--size', button.dataset.size + 'px'));
+const drawing = button => button.querySelector('svg').cloneNode(true);
+const save = find('#save');
+save.prepend(drawing(find('[data-name=download]')));
+options('[data-name]', '[data-name=mic]', button => {
+  const {name, sizes, use} = button.dataset;
+  const svg = drawing(button);
+  find('#sample').replaceChildren(svg);
+  find('#sample').classList.toggle('primary', name === 'mic' || name === 'stop');
+  find('#title').textContent = name;
+  find('#sizes').textContent = sizes ? sizes + ' px' : 'Reserved';
+  find('#usage').textContent = use;
+  save.download = 'riplet-' + name + '.svg';
+  save.href = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+});
+</script>
+</body>
+</html>

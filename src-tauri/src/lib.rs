@@ -1,0 +1,1503 @@
+mod audio;
+mod downloader;
+mod inference;
+mod model_config;
+mod phase;
+mod process;
+mod prompt;
+mod retention;
+mod runtime;
+mod storage;
+mod streaming;
+mod windows;
+mod workflow;
+
+use audio::Capture;
+use inference::{LlamaServer, NemoSpeech, SpeechEngine};
+use phase::Phase;
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use storage::{DictionaryEntry, HistoryEntry, Settings, Storage};
+use tauri::{Emitter, Manager as TauriManager};
+
+#[derive(Clone, Serialize)]
+struct Snapshot {
+    phase: Phase,
+    raw_transcript: String,
+    final_text: String,
+    error: Option<String>,
+    paused: bool,
+    mode: String,
+    style: String,
+    review: Option<workflow::Review>,
+    #[serde(skip)]
+    task: workflow::Task,
+}
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            phase: Phase::Idle,
+            raw_transcript: String::new(),
+            final_text: String::new(),
+            error: None,
+            paused: false,
+            mode: "dictate".into(),
+            style: String::new(),
+            review: None,
+            task: workflow::Task::Dictate,
+        }
+    }
+}
+
+struct DictationManager {
+    controls: Mutex<()>,
+    settings_lock: Mutex<()>,
+    generation: AtomicU64,
+    storage: Storage,
+    snapshot: Mutex<Snapshot>,
+    capture: Mutex<Option<Capture>>,
+    speech: Mutex<Option<streaming::SpeechStream>>,
+    session_settings: Mutex<Option<Settings>>,
+    target: Mutex<isize>,
+    cancelled: Arc<AtomicBool>,
+    worker_running: AtomicBool,
+    download_cancelled: Arc<AtomicBool>,
+    download_in_progress: Mutex<bool>,
+    overlay_over_fullscreen: AtomicBool,
+    /// Width and height of the pill as it is drawn now.
+    overlay_area: Mutex<(f64, f64)>,
+}
+impl DictationManager {
+    fn publish(&self, app: &tauri::AppHandle) {
+        if let Ok(snapshot) = self.snapshot.lock().map(|s| s.clone()) {
+            windows::set_recording(matches!(snapshot.phase, Phase::Starting | Phase::Recording));
+            let status = match snapshot.phase {
+                Phase::Idle => "Ready",
+                Phase::Starting => "Starting",
+                Phase::Recording if snapshot.paused => "Paused",
+                Phase::Recording => "Recording",
+                Phase::FinalizingAsr | Phase::Refining => "Processing",
+                Phase::Inserting => "Inserting",
+                Phase::Completed if snapshot.review.is_some() => "Review pending",
+                Phase::Completed => "Ready",
+                Phase::Cancelled => "Cancelled",
+                Phase::Error => "Error",
+            };
+            windows::tray_status(app, status);
+            let _ = app.emit("dictation-state", &snapshot);
+        }
+    }
+    fn transition(&self, app: &tauri::AppHandle, next: Phase) -> Result<(), String> {
+        self.snapshot
+            .lock()
+            .map_err(|e| e.to_string())?
+            .phase
+            .transition(next)?;
+        self.publish(app);
+        Ok(())
+    }
+    fn fail(&self, app: &tauri::AppHandle, message: String) {
+        eprintln!("Riplet dictation: {message}");
+        if let Ok(mut snapshot) = self.snapshot.lock() {
+            if snapshot.phase.can_transition(Phase::Error) {
+                let _ = snapshot.phase.transition(Phase::Error);
+            }
+            if snapshot.mode == "dictate" && !matches!(snapshot.phase, Phase::Cancelled) {
+                if let Err(error) = self.storage.end_draft(true) {
+                    eprintln!("Unfinished dictation: {error}");
+                }
+            }
+            snapshot.error = Some(message);
+            snapshot.task = workflow::Task::Dictate;
+            snapshot.paused = false;
+        }
+        self.publish(app);
+    }
+    fn overlay(&self, app: &tauri::AppHandle) {
+        if let Some(window) = app.get_webview_window("overlay") {
+            windows::set_webview_suspended(&window, false);
+            let _ = window.show();
+        }
+    }
+    fn start(
+        self: &Arc<Self>,
+        app: &tauri::AppHandle,
+        target: isize,
+        settings: Settings,
+    ) -> Result<(), String> {
+        if self.worker_running.load(Ordering::Acquire) {
+            return Err("The previous dictation is stopping. Try again shortly.".into());
+        }
+        {
+            let mut state = self.snapshot.lock().map_err(|e| e.to_string())?;
+            if matches!(
+                state.phase,
+                Phase::Completed | Phase::Cancelled | Phase::Error
+            ) {
+                state.phase.transition(Phase::Idle)?;
+            }
+            state.phase.transition(Phase::Starting)?;
+            state.raw_transcript.clear();
+            state.final_text.clear();
+            state.error = None;
+            state.paused = false;
+            state.review = None;
+        }
+        self.cancelled.store(false, Ordering::Release);
+        *self.target.lock().map_err(|e| e.to_string())? = target;
+        self.overlay(app);
+        self.publish(app);
+        *self.session_settings.lock().map_err(|e| e.to_string())? = Some(settings.clone());
+        let capture =
+            match Capture::start_with_duck(settings.microphone.as_deref(), settings.duck_audio) {
+                Ok(capture) => capture,
+                Err(error) => {
+                    self.fail(app, error.clone());
+                    return Err(error);
+                }
+            };
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        let feed = capture.feed();
+        *self.capture.lock().map_err(|e| e.to_string())? = Some(capture);
+        self.transition(app, Phase::Recording)?;
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let partial_manager = self.clone();
+        let partial_app = app.clone();
+        let language = settings.language.clone();
+        let mut saved = std::time::Instant::now();
+        *self.speech.lock().map_err(|e| e.to_string())? = Some(streaming::SpeechStream::start(
+            settings,
+            feed,
+            self.cancelled.clone(),
+            move |text| {
+                if partial_manager.generation.load(Ordering::Acquire) != generation {
+                    return;
+                }
+                if let Ok(mut state) = partial_manager.snapshot.lock() {
+                    if state.raw_transcript == text {
+                        return;
+                    }
+                    if partial_manager.generation.load(Ordering::Acquire) != generation {
+                        return;
+                    }
+                    if state.mode == "dictate"
+                        && !text.trim().is_empty()
+                        && saved.elapsed() >= Duration::from_secs(60)
+                    {
+                        if let Err(error) = partial_manager.storage.checkpoint(&language, &text) {
+                            eprintln!("Could not save an unfinished dictation: {error}");
+                        }
+                        saved = std::time::Instant::now();
+                    }
+                    state.raw_transcript = text;
+                }
+                partial_manager.publish(&partial_app);
+            },
+        ));
+        let manager = self.clone();
+        let app = app.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(130));
+            if manager.generation.load(Ordering::Acquire) != generation {
+                break;
+            }
+            let reading = manager.capture.lock().ok().and_then(|capture| {
+                capture.as_ref().map(|capture| {
+                    (
+                        capture.level(),
+                        capture.reached_limit(),
+                        capture.device_error(),
+                    )
+                })
+            });
+            if let Some((level, reached_limit, error)) = reading {
+                let speech_finished = manager.speech.lock().is_ok_and(|speech| {
+                    speech
+                        .as_ref()
+                        .is_some_and(streaming::SpeechStream::is_finished)
+                });
+                if speech_finished {
+                    let _ = manager.stop_if_generation(&app, generation);
+                    break;
+                }
+                if let Some(error) = error {
+                    if let Ok(_controls) = manager.controls.lock() {
+                        if manager.generation.load(Ordering::Acquire) != generation {
+                            break;
+                        }
+                        if let Ok(mut capture) = manager.capture.lock() {
+                            capture.take();
+                        }
+                        manager.cancelled.store(true, Ordering::Release);
+                        if let Ok(mut speech) = manager.speech.lock() {
+                            speech.take();
+                        }
+                        manager.fail(&app, format!("Microphone disconnected or stopped: {error}"));
+                    }
+                    break;
+                }
+                if reached_limit {
+                    let _ = manager.stop_if_generation(&app, generation);
+                    break;
+                }
+                // Meter ticks must not resend a growing transcript to every window.
+                let _ = app.emit("microphone-level", level);
+            } else {
+                break;
+            }
+        });
+        Ok(())
+    }
+    fn stop(self: &Arc<Self>, app: &tauri::AppHandle) -> Result<(), String> {
+        self.snapshot.lock().map_err(|e| e.to_string())?.paused = false;
+        self.transition(app, Phase::FinalizingAsr)?;
+        let capture = self
+            .capture
+            .lock()
+            .map_err(|e| e.to_string())?
+            .take()
+            .ok_or("The microphone has stopped.")?;
+        self.worker_running.store(true, Ordering::Release);
+        let manager = self.clone();
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let result = manager.process_capture(&app, capture);
+            if let Err(error) = result {
+                if error != "Cancelled" {
+                    manager.fail(&app, error);
+                }
+            }
+            manager.worker_running.store(false, Ordering::Release);
+        });
+        Ok(())
+    }
+    fn stop_if_generation(
+        self: &Arc<Self>,
+        app: &tauri::AppHandle,
+        generation: u64,
+    ) -> Result<(), String> {
+        let _controls = self.controls.lock().map_err(|e| e.to_string())?;
+        if self.generation.load(Ordering::Acquire) == generation
+            && self.snapshot.lock().map_err(|e| e.to_string())?.phase == Phase::Recording
+        {
+            self.stop(app)?;
+        }
+        Ok(())
+    }
+    fn process_capture(&self, app: &tauri::AppHandle, capture: Capture) -> Result<(), String> {
+        let speech = self
+            .speech
+            .lock()
+            .map_err(|e| e.to_string())?
+            .take()
+            .ok_or("The local speech worker is unavailable.")?;
+        let feed = capture.finish()?;
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        // Commit immediately. The same PCM can be saved for playback or recovery.
+        let result = speech.finish();
+        let rate = feed.sample_rate;
+        let samples = feed.into_samples()?;
+        let settings = self
+            .session_settings
+            .lock()
+            .map_err(|e| e.to_string())?
+            .take()
+            .ok_or("Dictation settings are unavailable.")?;
+        let transcript = match result {
+            Ok(transcript) => transcript,
+            Err(error) => {
+                if error != "Cancelled"
+                    && !self.cancelled.load(Ordering::Acquire)
+                    && self.snapshot.lock().map_err(|e| e.to_string())?.mode == "dictate"
+                {
+                    let directory = app
+                        .path()
+                        .app_local_data_dir()
+                        .map_err(|e| e.to_string())?
+                        .join("failed-recordings");
+                    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+                    let destination = directory.join(format!("{}.wav", uuid::Uuid::new_v4()));
+                    let audio =
+                        tempfile::NamedTempFile::new_in(&directory).map_err(|e| e.to_string())?;
+                    audio::write_wav(audio.path(), &samples, rate)?;
+                    audio.persist(&destination).map_err(|e| e.to_string())?;
+                    eprintln!("Recording retained for recovery: {}", destination.display());
+                    let partial = self
+                        .snapshot
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .raw_transcript
+                        .clone();
+                    if !partial.trim().is_empty() {
+                        self.storage.commit_draft(
+                            &settings.language,
+                            &partial,
+                            "transcription_failed",
+                        )?;
+                    }
+                }
+                return Err(error);
+            }
+        };
+        self.process_text(app, transcript, settings, Some((samples, rate)))
+    }
+    fn cancel(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        let _controls = self.controls.lock().map_err(|e| e.to_string())?;
+        let mut state = self.snapshot.lock().map_err(|e| e.to_string())?;
+        if state.phase == Phase::Inserting {
+            return Err("Text insertion has already started.".into());
+        }
+        if !state.phase.can_transition(Phase::Cancelled) {
+            return Ok(());
+        }
+        self.cancelled.store(true, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        state.phase.transition(Phase::Cancelled)?;
+        state.paused = false;
+        state.task = workflow::Task::Dictate;
+        state.raw_transcript.clear();
+        drop(state);
+        self.capture.lock().map_err(|e| e.to_string())?.take();
+        self.speech.lock().map_err(|e| e.to_string())?.take();
+        self.publish(app);
+        self.storage.end_draft(false)?;
+        Ok(())
+    }
+    fn toggle(self: &Arc<Self>, app: &tauri::AppHandle, target: isize) -> Result<(), String> {
+        self.handle(app, windows::Action::Toggle(target))
+    }
+}
+
+#[tauri::command]
+async fn download_model(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    kind: String,
+    model: Option<String>,
+) -> Result<String, String> {
+    let manager = state.inner().clone();
+    {
+        let mut running = manager
+            .download_in_progress
+            .lock()
+            .map_err(|e| e.to_string())?;
+        if *running {
+            return Err("A model download is already running.".into());
+        }
+        *running = true;
+    }
+    manager.download_cancelled.store(false, Ordering::Release);
+    let worker = manager.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = (|| {
+            let directory = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|e| e.to_string())?
+                .join("models");
+            let path = downloader::download(
+                &kind,
+                model.as_deref(),
+                &directory,
+                &worker.download_cancelled,
+                &app,
+            )?;
+            let _guard = worker.settings_lock.lock().map_err(|e| e.to_string())?;
+            let mut settings = worker.storage.get_settings()?;
+            match kind.as_str() {
+                "speech" => settings.speech_model_path = Some(path.to_string_lossy().into_owned()),
+                "text" => settings.text_model_path = Some(path.to_string_lossy().into_owned()),
+                _ => return Err("Unknown model kind.".into()),
+            }
+            worker.storage.save_settings(settings)?;
+            if kind == "speech" {
+                streaming::release_warm_server();
+            }
+            let _ = app.emit("settings-changed", ());
+            Ok::<_, String>(path.to_string_lossy().into_owned())
+        })();
+        if let Ok(mut running) = worker.download_in_progress.lock() {
+            *running = false;
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn cancel_model_download(state: tauri::State<'_, Arc<DictationManager>>) {
+    state.download_cancelled.store(true, Ordering::Release);
+}
+
+#[tauri::command]
+async fn get_runtime_status(
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<runtime::RuntimeStatus, String> {
+    let settings = state.storage.get_settings()?;
+    tauri::async_runtime::spawn_blocking(move || runtime::status(&settings))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn install_local_runtimes(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    cpu_only: Option<bool>,
+    pair: Option<bool>,
+) -> Result<Option<[String; 2]>, String> {
+    let manager = state.inner().clone();
+    {
+        let mut running = manager
+            .download_in_progress
+            .lock()
+            .map_err(|e| e.to_string())?;
+        if *running {
+            return Err("Finish the current download before installing engines.".into());
+        }
+        manager.download_cancelled.store(false, Ordering::Release);
+        *running = true;
+    }
+    let worker = manager.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let cancelled = &worker.download_cancelled;
+        let settings = worker.storage.get_settings()?;
+        let current = runtime::status(&settings);
+        let setup = pair.unwrap_or(false);
+        if !setup || !current.speech.available || !current.text.available {
+            streaming::release_warm_server();
+            let file = tempfile::Builder::new()
+                .suffix(".ps1")
+                .tempfile()
+                .map_err(|e| e.to_string())?
+                .into_temp_path();
+            std::fs::write(&file, include_str!("../../scripts/setup-runtimes.ps1"))
+                .map_err(|e| e.to_string())?;
+            let mut command = std::process::Command::new("powershell.exe");
+            command
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(&file)
+                .args([
+                    "-Backend",
+                    if cpu_only.unwrap_or(false) {
+                        "cpu"
+                    } else {
+                        "auto"
+                    },
+                ]);
+            inference::execute(&mut command, cancelled).map_err(|error| {
+                if error == "Cancelled" {
+                    error
+                } else {
+                    "Engine setup failed. Check your connection or try CPU only.".into()
+                }
+            })?;
+            let status = runtime::status(&settings);
+            if !status.speech.available || !status.text.available {
+                return Err(
+                    "Check the engine paths under Own files. Riplet kept your custom paths.".into(),
+                );
+            }
+        }
+        if !setup {
+            return Ok(None);
+        }
+        let dir = app
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("models");
+        let download = |kind| {
+            downloader::download(kind, None, &dir, cancelled, &app)
+                .map(|p| p.to_string_lossy().into_owned())
+        };
+        let paths = [download("speech")?, download("text")?];
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        Ok(Some(paths))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|result| result);
+    if let Ok(mut running) = manager.download_in_progress.lock() {
+        *running = false;
+    }
+    result
+}
+#[tauri::command]
+fn get_snapshot(state: tauri::State<'_, Arc<DictationManager>>) -> Result<Snapshot, String> {
+    state
+        .snapshot
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn toggle_dictation(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<(), String> {
+    // Frontend buttons focus Riplet, so they can only create a copyable preview.
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.toggle(&app, 0))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+struct MicrophoneTest {
+    peak: f32,
+    audio_detected: bool,
+}
+
+#[tauri::command]
+async fn test_microphone(microphone: Option<String>) -> Result<MicrophoneTest, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let capture = Capture::start(microphone.as_deref())?;
+        let mut peak = 0.0f32;
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(100));
+            if let Some(error) = capture.device_error() {
+                return Err(format!("Microphone stopped: {error}"));
+            }
+            peak = peak.max(capture.level());
+        }
+        Ok(MicrophoneTest {
+            peak,
+            audio_detected: peak > 0.012,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn cancel_dictation(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<(), String> {
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.cancel(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+struct RecoverableRecording {
+    name: String,
+    bytes: u64,
+}
+
+#[tauri::command]
+fn list_recoverable_recordings(app: tauri::AppHandle) -> Result<Vec<RecoverableRecording>, String> {
+    let directory = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("failed-recordings");
+    if !directory.exists() {
+        return Ok(Vec::new());
+    }
+    let mut recordings = Vec::new();
+    for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().map_err(|e| e.to_string())?.is_file()
+            && name
+                .strip_suffix(".wav")
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+        {
+            recordings.push(RecoverableRecording {
+                name,
+                bytes: entry.metadata().map_err(|e| e.to_string())?.len(),
+            });
+        }
+    }
+    recordings.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(recordings)
+}
+
+#[tauri::command]
+async fn retry_recording(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    name: String,
+) -> Result<(), String> {
+    if !name
+        .strip_suffix(".wav")
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+    {
+        return Err("Choose a saved recording from the recovery list.".into());
+    }
+    let root = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("failed-recordings");
+    let file = root.join(name);
+    let metadata = std::fs::symlink_metadata(&file)
+        .map_err(|_| "The saved recording is unavailable.".to_owned())?;
+    if !metadata.file_type().is_file() {
+        return Err("The saved recording is not a regular audio file.".into());
+    }
+    let manager = state.inner().clone();
+    {
+        let _controls = manager.controls.lock().map_err(|e| e.to_string())?;
+        let mut snapshot = manager.snapshot.lock().map_err(|e| e.to_string())?;
+        if manager.worker_running.load(Ordering::Acquire)
+            || snapshot.review.is_some()
+            || !matches!(
+                snapshot.phase,
+                Phase::Idle | Phase::Completed | Phase::Cancelled | Phase::Error
+            )
+        {
+            return Err("Finish the current dictation before retrying a recording.".into());
+        }
+        *snapshot = Snapshot {
+            phase: Phase::Starting,
+            ..Snapshot::default()
+        };
+        manager.cancelled.store(false, Ordering::Release);
+        manager.worker_running.store(true, Ordering::Release);
+        *manager.target.lock().map_err(|e| e.to_string())? = 0;
+    }
+    manager.publish(&app);
+    let worker = manager.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let result: Result<(), String> = (|| {
+            worker.transition(&app, Phase::FinalizingAsr)?;
+            streaming::release_warm_server();
+            let settings = worker.storage.get_settings()?;
+            let raw = NemoSpeech.transcribe(&file, &settings, &worker.cancelled)?;
+            worker.process_text(&app, raw, settings, None)?;
+            std::fs::remove_file(file).map_err(|e| {
+                format!(
+                    "The transcript is saved, but its recovery recording could not be removed: {e}"
+                )
+            })?;
+            Ok(())
+        })();
+        if let Err(error) = &result {
+            if error != "Cancelled" {
+                worker.fail(&app, error.clone());
+            }
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|result| result);
+    manager.worker_running.store(false, Ordering::Release);
+    result
+}
+#[tauri::command]
+fn copy_text(text: String) -> Result<(), String> {
+    windows::copy(&text)
+}
+#[tauri::command]
+fn list_microphones() -> Result<Vec<String>, String> {
+    audio::list_microphones()
+}
+#[tauri::command]
+fn get_model_status(
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<model_config::ModelStatus, String> {
+    state
+        .storage
+        .get_settings()
+        .map(|s| model_config::model_status(&s))
+}
+#[tauri::command]
+fn get_settings(state: tauri::State<'_, Arc<DictationManager>>) -> Result<Settings, String> {
+    state.storage.get_settings()
+}
+#[tauri::command]
+fn save_settings(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    settings: Settings,
+) -> Result<(), String> {
+    if !matches!(settings.language.as_str(), "auto" | "de-DE" | "en-US") {
+        return Err("Choose a supported speech language.".into());
+    }
+    settings.preferences.validate()?;
+    let _guard = state.settings_lock.lock().map_err(|e| e.to_string())?;
+    let previous = state.storage.get_settings()?;
+    let shortcuts = |s: &Settings| {
+        windows::set_shortcut(
+            &s.shortcut,
+            &s.shortcut_mode,
+            s.translation != "off",
+            s.voice_edit,
+        )
+    };
+    shortcuts(&settings)?;
+    let startup_changed = previous.autostart != settings.autostart;
+    if startup_changed {
+        if let Err(e) = windows::set_autostart(settings.autostart) {
+            let _ = shortcuts(&previous);
+            return Err(e);
+        }
+    }
+    if let Err(e) = state.storage.save_settings(settings.clone()) {
+        let _ = shortcuts(&previous);
+        if startup_changed {
+            let _ = windows::set_autostart(previous.autostart);
+        }
+        return Err(e);
+    }
+    state
+        .overlay_over_fullscreen
+        .store(settings.overlay_over_fullscreen, Ordering::Relaxed);
+    if previous.speech_model_path != settings.speech_model_path
+        || previous.asr_binary != settings.asr_binary
+        || previous.fast_mode != settings.fast_mode
+        || previous.warm_minutes != settings.warm_minutes
+    {
+        streaming::release_warm_server();
+    }
+    let _ = app.emit("settings-changed", ());
+    if previous.history_days != settings.history_days || previous.audio_days != settings.audio_days
+    {
+        retention::clean(&app, &state.storage, &settings)
+            .map_err(|e| format!("Settings saved. Could not remove all expired recordings. {e}"))?;
+    }
+    Ok(())
+}
+#[tauri::command]
+fn home_history(
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<storage::HomeHistory, String> {
+    state.storage.home_history()
+}
+#[tauri::command]
+fn list_history(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    query: String,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<HistoryEntry>, String> {
+    state.storage.list_history(&query, offset, limit)
+}
+#[tauri::command]
+fn delete_history(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+) -> Result<(), String> {
+    if let Some(name) = state.storage.delete_history(id)? {
+        let file = recording_path(&app, &name)?;
+        if let Err(error) = std::fs::remove_file(&file) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(format!(
+                    "The dictation was deleted, but its recording was not: {error}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn edit_history(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+    text: String,
+) -> Result<(), String> {
+    let text = text.trim().to_string();
+    state.storage.update_history(id, &text, "edited")?;
+    let _ = app.emit("history-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_history_audio(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+) -> Result<tauri::ipc::Response, String> {
+    let name = state
+        .storage
+        .history_audio(id)?
+        .ok_or("This dictation has no saved recording.")?;
+    let file = recording_path(&app, &name)?;
+    tauri::async_runtime::spawn_blocking(move || std::fs::read(file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+        .map_err(|_| "The recording for this dictation is missing.".into())
+}
+
+#[derive(Serialize)]
+struct ModelOption {
+    id: &'static str,
+    kind: &'static str,
+    label: &'static str,
+    detail: &'static str,
+    size: u64,
+    path: String,
+    installed: bool,
+    active: bool,
+    recommended: bool,
+}
+
+#[tauri::command]
+fn list_models(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<Vec<ModelOption>, String> {
+    let settings = state.storage.get_settings()?;
+    let directory = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("models");
+    Ok(model_config::CATALOG
+        .iter()
+        .map(|model| {
+            let path = directory.join(model.file);
+            let configured = match model.kind {
+                "speech" => settings.speech_model_path.as_deref(),
+                _ => settings.text_model_path.as_deref(),
+            };
+            let path_text = path.to_string_lossy().into_owned();
+            ModelOption {
+                id: model.id,
+                kind: model.kind,
+                label: model.label,
+                detail: model.detail,
+                size: model.size,
+                // Downloads are checksum-verified before they get their final name.
+                installed: std::fs::metadata(&path)
+                    .is_ok_and(|meta| meta.is_file() && meta.len() == model.size),
+                active: configured == Some(path_text.as_str()),
+                recommended: matches!(
+                    model.id,
+                    model_config::DEFAULT_SPEECH_MODEL_ID | model_config::DEFAULT_TEXT_MODEL_ID
+                ),
+                path: path_text,
+            }
+        })
+        .collect())
+}
+
+/// The pill grows inside a see-through window of one fixed size, so nothing jumps.
+/// Keep it big enough for the widest and highest pill in `src/Overlay.tsx`.
+const PILL_WINDOW: (f64, f64) = (440.0, 190.0);
+/// Space under the pill inside the window, and room around it for its small overshoot.
+const PILL_BOTTOM: f64 = 8.0;
+const PILL_ROOM: f64 = 8.0;
+
+/// Keep the pill on the pointer's display independently of the insertion target.
+fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32)) {
+    let Some(window) = app.get_webview_window("overlay") else {
+        return;
+    };
+    let _ = window.set_focusable(false);
+    let (width, height) = PILL_WINDOW;
+    let (left, top, area_width, area_height) = area;
+    // Move first: another monitor can have another scale.
+    let _ = window.set_position(tauri::PhysicalPosition::new(
+        left + area_width / 2,
+        top + area_height / 2,
+    ));
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let _ = window.set_position(tauri::PhysicalPosition::new(
+        left + (area_width - (width * scale).round() as i32) / 2,
+        top + area_height - (height * scale).round() as i32,
+    ));
+    apply_overlay_area(app);
+}
+
+/// Only the pill itself takes clicks. Everything around it belongs to the app behind.
+fn apply_overlay_area(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    if let (Some(window), Some(manager)) = (
+        app.get_webview_window("overlay"),
+        app.try_state::<Arc<DictationManager>>(),
+    ) {
+        let (width, height) = manager
+            .overlay_area
+            .lock()
+            .map(|area| *area)
+            .unwrap_or((64.0, 24.0));
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let px = |value: f64| (value * scale).round() as i32;
+        if let Ok(handle) = window.hwnd() {
+            windows::set_window_area(
+                handle.0 as isize,
+                px((PILL_WINDOW.0 - width) / 2.0 - PILL_ROOM),
+                px(PILL_WINDOW.1 - PILL_BOTTOM - height - PILL_ROOM),
+                px((PILL_WINDOW.0 + width) / 2.0 + PILL_ROOM),
+                px(PILL_WINDOW.1),
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+#[tauri::command]
+fn set_overlay_area(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if !(width.is_finite() && height.is_finite()) {
+        return Err("The pill size is not a number.".into());
+    }
+    *state.overlay_area.lock().map_err(|e| e.to_string())? = (
+        width.clamp(0.0, PILL_WINDOW.0),
+        height.clamp(0.0, PILL_WINDOW.1),
+    );
+    apply_overlay_area(&app);
+    Ok(())
+}
+
+fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
+    let mut previous_area = None;
+    let mut visible = None;
+    loop {
+        streaming::expire_warm_server();
+        let phase = manager
+            .snapshot
+            .lock()
+            .map(|snapshot| snapshot.phase)
+            .unwrap_or_default();
+        let busy = !matches!(
+            phase,
+            Phase::Idle | Phase::Completed | Phase::Cancelled | Phase::Error
+        );
+        if let Some(area) = windows::cursor_work_area() {
+            if previous_area != Some(area) {
+                place_overlay(&app, area);
+                previous_area = Some(area);
+            }
+        }
+        let show = busy
+            || manager.overlay_over_fullscreen.load(Ordering::Relaxed)
+            || !windows::foreground_is_fullscreen(previous_area);
+        if visible != Some(show) {
+            if let Some(window) = app.get_webview_window("overlay") {
+                if show {
+                    windows::set_webview_suspended(&window, false);
+                    let _ = window.show();
+                } else {
+                    let _ = window.hide();
+                    windows::set_webview_suspended(&window, true);
+                }
+            }
+            visible = Some(show);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
+#[tauri::command]
+async fn toggle_dictation_here(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<(), String> {
+    // The pill never takes focus, so the window in front is where the user is writing.
+    let target = windows::foreground_window();
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.toggle(&app, target))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn translate_dictation_here(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<(), String> {
+    // Keep the app in front as the insertion target, while starting the translation task directly.
+    let target = windows::foreground_window();
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.handle(&app, windows::Action::Translate(target)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn pause_dictation(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<(), String> {
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || workflow::pause_dictation(app, &manager))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn finish_review(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: String,
+    accept: bool,
+) -> Result<(), String> {
+    workflow::finish_review(app, state, id, accept).await
+}
+
+#[tauri::command]
+async fn import_audio(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    path: Option<std::path::PathBuf>,
+) -> Result<(), String> {
+    workflow::import_audio(app, state, path).await
+}
+
+#[tauri::command]
+async fn retranscribe(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+    language: String,
+) -> Result<(), String> {
+    workflow::retranscribe(app, state, id, language).await
+}
+
+#[tauri::command]
+fn list_snippets(
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<Vec<DictionaryEntry>, String> {
+    state.storage.list_snippets()
+}
+
+#[tauri::command]
+fn upsert_snippet(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    phrase: String,
+    replacement: String,
+) -> Result<(), String> {
+    state.storage.upsert_snippet(&phrase, &replacement)
+}
+
+#[tauri::command]
+fn delete_snippet(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Result<(), String> {
+    state.storage.delete_snippet(id)
+}
+
+#[tauri::command]
+fn get_scratchpad(state: tauri::State<'_, Arc<DictationManager>>) -> Result<String, String> {
+    state.storage.get_scratchpad()
+}
+
+#[tauri::command]
+fn save_scratchpad(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    content: String,
+) -> Result<(), String> {
+    state.storage.save_scratchpad(&content)
+}
+
+fn create_window(
+    app: &tauri::AppHandle,
+    config: &tauri::utils::config::WindowConfig,
+) -> tauri::Result<tauri::WebviewWindow> {
+    let window = tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    #[cfg(windows)]
+    let _ = window.with_webview(windows::disable_browser_shortcuts);
+    #[cfg(windows)]
+    {
+        let handle = window.hwnd()?.0 as isize;
+        let dark = window.theme()? == tauri::Theme::Dark;
+        windows::set_theme_icon(handle, dark);
+        if dark && window.label() != "overlay" {
+            window.set_background_color(Some(tauri::window::Color(13, 13, 14, 255)))?;
+        }
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::ThemeChanged(theme) = event {
+                windows::set_theme_icon(handle, *theme == tauri::Theme::Dark);
+            }
+        });
+    }
+    Ok(window)
+}
+
+#[tauri::command]
+async fn open_scratchpad(app: tauri::AppHandle) -> Result<(), String> {
+    // WebView2 creation must run outside the Windows event handler. Serialize double clicks.
+    tauri::async_runtime::spawn_blocking(move || {
+        static OPEN: Mutex<()> = Mutex::new(());
+        let _guard = OPEN.lock().map_err(|e| e.to_string())?;
+        let window = match app.get_webview_window("scratchpad") {
+            Some(window) => window,
+            None => {
+                let config = app
+                    .config()
+                    .app
+                    .windows
+                    .iter()
+                    .find(|config| config.label == "scratchpad")
+                    .ok_or("The scratchpad window is unavailable.")?;
+                create_window(&app, config).map_err(|e| e.to_string())?
+            }
+        };
+        let _ = window.unminimize();
+        windows::set_webview_suspended(&window, false);
+        window.show().map_err(|e| e.to_string())?;
+        window.set_focus().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn recordings_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("recordings"))
+}
+
+/// Only names this app generated (`<uuid>.wav`) resolve, so a stored value cannot escape the folder.
+fn recording_path(app: &tauri::AppHandle, name: &str) -> Result<std::path::PathBuf, String> {
+    if !name
+        .strip_suffix(".wav")
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+    {
+        return Err("The saved recording name is invalid.".into());
+    }
+    Ok(recordings_dir(app)?.join(name))
+}
+
+fn keep_recording(app: &tauri::AppHandle, samples: &[i16], rate: u32) -> Result<String, String> {
+    let directory = recordings_dir(app)?;
+    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    let name = format!("{}.wav", uuid::Uuid::new_v4());
+    audio::write_wav(&directory.join(&name), samples, rate)?;
+    Ok(name)
+}
+#[tauri::command]
+async fn reprocess_history(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+) -> Result<(), String> {
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let record = manager.storage.get_history(id)?;
+        if record.raw_transcript.is_empty() {
+            return Err("This dictation has no raw transcript to reprocess.".into());
+        }
+        let settings = manager.storage.get_settings()?;
+        let entries = manager.storage.list_dictionary()?;
+        streaming::release_warm_server();
+        let cancelled = AtomicBool::new(false);
+        let result = LlamaServer::start(&settings, &cancelled)?.refine_long(
+            &record.raw_transcript,
+            &cancelled,
+            |chunk| prompt::build_prompt(chunk, &entries),
+        )?;
+        manager.storage.update_history(id, &result, "refined")?;
+        let _ = app.emit("history-changed", ());
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+#[tauri::command]
+fn list_dictionary(
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<Vec<DictionaryEntry>, String> {
+    state.storage.list_dictionary()
+}
+#[tauri::command]
+fn upsert_dictionary(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    phrase: String,
+    replacement: String,
+) -> Result<(), String> {
+    state.storage.upsert_dictionary(&phrase, &replacement)?;
+    let _ = app.emit("dictionary-changed", ());
+    Ok(())
+}
+#[tauri::command]
+fn delete_dictionary(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+) -> Result<(), String> {
+    state.storage.delete_dictionary(id)?;
+    let _ = app.emit("dictionary-changed", ());
+    Ok(())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(windows::single_instance())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Focused(true))
+                && (window.label() == "main" || window.label() == "scratchpad")
+            {
+                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+                    windows::set_webview_suspended(&webview, false);
+                }
+            } else if matches!(event, tauri::WindowEvent::Focused(false))
+                && (window.label() == "main" || window.label() == "scratchpad")
+                && window.is_minimized().unwrap_or(false)
+            {
+                windows::set_window_webview_suspended(window, true);
+            }
+            if matches!(event, tauri::WindowEvent::Resized(_))
+                && (window.label() == "main" || window.label() == "scratchpad")
+                && window.is_minimized().unwrap_or(false)
+            {
+                windows::set_window_webview_suspended(window, true);
+            }
+            // The scratchpad keeps its contents: closing only hides it until it is reopened.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "scratchpad" || (cfg!(windows) && window.label() == "main") {
+                    // Riplet stays available from the tray so the global shortcut keeps working.
+                    api.prevent_close();
+                    let _ = window.hide();
+                    windows::set_window_webview_suspended(window, true);
+                }
+            }
+        })
+        .setup(|app| {
+            let data = app.path().app_local_data_dir()?;
+            let storage =
+                Storage::open(&data.join("riplet.sqlite")).map_err(std::io::Error::other)?;
+            storage.end_draft(true).map_err(std::io::Error::other)?;
+            #[cfg(debug_assertions)]
+            storage.seed_demo_data().map_err(std::io::Error::other)?;
+            let settings = storage.get_settings().map_err(std::io::Error::other)?;
+            if let Err(error) = retention::clean(app.handle(), &storage, &settings) {
+                eprintln!("History cleanup: {error}");
+            }
+            windows::set_shortcut(
+                &settings.shortcut,
+                &settings.shortcut_mode,
+                settings.translation != "off",
+                settings.voice_edit,
+            )
+            .map_err(std::io::Error::other)?;
+            windows::install_tray(app.handle())?;
+            let manager = Arc::new(DictationManager {
+                controls: Mutex::new(()),
+                settings_lock: Mutex::new(()),
+                generation: AtomicU64::new(0),
+                storage,
+                snapshot: Mutex::new(Snapshot::default()),
+                capture: Mutex::new(None),
+                speech: Mutex::new(None),
+                session_settings: Mutex::new(None),
+                target: Mutex::new(0),
+                cancelled: Arc::new(AtomicBool::new(false)),
+                worker_running: AtomicBool::new(false),
+                download_cancelled: Arc::new(AtomicBool::new(false)),
+                download_in_progress: Mutex::new(false),
+                overlay_over_fullscreen: AtomicBool::new(settings.overlay_over_fullscreen),
+                overlay_area: Mutex::new((64.0, 24.0)),
+            });
+            app.manage(manager.clone());
+            // The windows ask for data as soon as they load, so they open only now.
+            for config in &app.config().app.windows {
+                if config.label != "scratchpad" {
+                    let mut config = config.clone();
+                    if config.label == "main" && windows::background_launch() {
+                        config.visible = false;
+                        config.focus = false;
+                    }
+                    let window = create_window(app.handle(), &config)?;
+                    if !config.visible {
+                        windows::set_webview_suspended(&window, true);
+                    }
+                }
+            }
+            let cleanup_app = app.handle().clone();
+            let cleanup = manager.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(3600));
+                if let Ok(_lock) = cleanup.settings_lock.lock() {
+                    if let Err(e) = cleanup.storage.get_settings().and_then(|settings| {
+                        retention::clean(&cleanup_app, &cleanup.storage, &settings)
+                    }) {
+                        eprintln!("History cleanup: {e}");
+                    }
+                }
+            });
+            let overlay_app = app.handle().clone();
+            let overlay_manager = manager.clone();
+            std::thread::spawn(move || watch_overlay(overlay_app, overlay_manager));
+            let (sender, receiver) = std::sync::mpsc::channel();
+            if let Err(error) = windows::start_hook(sender) {
+                eprintln!("Global shortcut unavailable: {error}");
+            }
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                while let Ok(action) = receiver.recv() {
+                    // A quick key release must never overtake the matching press.
+                    if let Err(e) = manager.handle(&app_handle, action) {
+                        if let Ok(mut snapshot) = manager.snapshot.lock() {
+                            if snapshot.review.is_none()
+                                && matches!(
+                                    snapshot.phase,
+                                    Phase::Idle
+                                        | Phase::Completed
+                                        | Phase::Cancelled
+                                        | Phase::Error
+                                )
+                            {
+                                *snapshot = Snapshot {
+                                    phase: Phase::Error,
+                                    error: Some(e),
+                                    ..Default::default()
+                                };
+                            }
+                        }
+                        manager.publish(&app_handle);
+                    }
+                }
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_snapshot,
+            toggle_dictation,
+            toggle_dictation_here,
+            translate_dictation_here,
+            pause_dictation,
+            finish_review,
+            import_audio,
+            retranscribe,
+            cancel_dictation,
+            set_overlay_area,
+            list_recoverable_recordings,
+            retry_recording,
+            copy_text,
+            list_microphones,
+            test_microphone,
+            get_model_status,
+            get_runtime_status,
+            install_local_runtimes,
+            download_model,
+            cancel_model_download,
+            get_settings,
+            save_settings,
+            home_history,
+            list_history,
+            delete_history,
+            edit_history,
+            get_history_audio,
+            list_models,
+            get_scratchpad,
+            save_scratchpad,
+            open_scratchpad,
+            reprocess_history,
+            list_dictionary,
+            upsert_dictionary,
+            delete_dictionary,
+            list_snippets,
+            upsert_snippet,
+            delete_snippet
+        ])
+        .build(tauri::generate_context!())
+        .expect("Could not start Riplet")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(manager) = app.try_state::<Arc<DictationManager>>() {
+                    manager.cancelled.store(true, Ordering::Release);
+                    if let Ok(mut capture) = manager.capture.lock() {
+                        capture.take();
+                    }
+                }
+                streaming::release_warm_server();
+            }
+        });
+}
+
+/// Developer diagnostics do not capture audio, download models or open a window.
+pub fn diagnostics() -> Result<serde_json::Value, String> {
+    let settings = if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+        let path = std::path::PathBuf::from(base)
+            .join("app.riplet.desktop")
+            .join("riplet.sqlite");
+        if path.is_file() {
+            Storage::open(&path)?.get_settings()?
+        } else {
+            Settings::default()
+        }
+    } else {
+        Settings::default()
+    };
+    Ok(
+        serde_json::json!({"microphones":audio::list_microphones()?, "models":model_config::model_status(&settings), "runtimes":runtime::status(&settings)}),
+    )
+}
+
+#[cfg(test)]
+mod local_model_tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires installed engines, model pair and a sample WAV in RIPLET_TEST_AUDIO"]
+    fn german_dictation_with_real_engines() {
+        let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join("app.riplet.desktop");
+        let (speech, text) = model_config::bundled_models(&root.join("models")).unwrap();
+        let settings = Settings {
+            speech_model_path: Some(speech),
+            text_model_path: Some(text),
+            ..Settings::default()
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let path = std::path::PathBuf::from(std::env::var_os("RIPLET_TEST_AUDIO").unwrap());
+        let (samples, rate) = audio::decode_file(&path, &stop).unwrap();
+        let start = std::time::Instant::now();
+        let realtime = std::env::var_os("RIPLET_TEST_LIVE").is_some();
+        let feed =
+            audio::AudioFeed::for_test(if realtime { vec![] } else { samples.clone() }, rate);
+        let mut first = true;
+        let stream = streaming::SpeechStream::start(
+            settings.clone(),
+            feed.clone(),
+            stop.clone(),
+            move |t| {
+                if first && !t.is_empty() {
+                    println!("First words {:?}", start.elapsed());
+                    first = false;
+                }
+            },
+        );
+        if realtime {
+            let mut count = 0;
+            for chunk in samples.chunks(rate as usize / 50) {
+                count += chunk.len();
+                std::thread::sleep(
+                    Duration::from_secs_f64(count as f64 / rate as f64)
+                        .saturating_sub(start.elapsed()),
+                );
+                feed.push_test_audio(chunk);
+            }
+        }
+        let stopped = std::time::Instant::now();
+        let raw = stream.finish().unwrap();
+        println!("After stop ASR {:?}", stopped.elapsed());
+        println!("Speech {:?} {:?}", start.elapsed(), raw);
+        let start = std::time::Instant::now();
+        let cleaned = LlamaServer::start(&settings, &stop)
+            .unwrap()
+            .refine(&prompt::build_prompt(&raw, &[]), &stop)
+            .unwrap();
+        println!("Text {:?} {:?}", start.elapsed(), cleaned);
+        println!("After stop overall {:?}", stopped.elapsed());
+        for term in ["Anna", "Donnerstag"] {
+            assert!(raw.to_lowercase().contains(&term.to_lowercase()) && cleaned.contains(term));
+        }
+    }
+}

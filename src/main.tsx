@@ -1,0 +1,48 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/figtree/wght.css';
+import '@fontsource-variable/figtree/wght-italic.css';
+import App from './App';
+import { applyTheme } from './hooks';
+import { Overlay } from './Overlay';
+import { Scratchpad } from './Scratchpad';
+import { useStickyTooltips } from './stickyTooltips';
+import { LayersProvider } from './ui/layers';
+import './tokens.css';
+import './styles.css';
+
+// Each window opens its own address, so the view never changes while it runs.
+const view = window.location.hash.slice(2);
+if (view === 'overlay') document.documentElement.dataset.view = 'overlay';
+// The small bar is always dark, so it can be seen on any app.
+if (view === 'overlay') document.documentElement.dataset.theme = 'dark';
+else applyTheme();
+
+// Riplet is an app surface, not a browser. Keep browser navigation, reload,
+// zoom, printing and developer tools out of every window, including WebViews
+// that do not provide a native accelerator setting.
+const blockBrowserShortcuts = (event: KeyboardEvent) => {
+  const key = event.key.toLowerCase();
+  const modifier = event.ctrlKey || event.metaKey;
+  const blocked = event.key === 'F12'
+    || (modifier && (key === 'r' || key === 'f' || key === 'p' || key === 's' || key === 'o' || key === 'l' || key === 'u' || key === 'w' || key === 'h' || key === 'd'))
+    || (modifier && event.shiftKey && ['i', 'j', 'c', 'r', 'w', 'b', 'delete'].includes(key))
+    || (modifier && (key === '+' || key === '=' || key === '-' || key === '0'))
+    || (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home'))
+    || event.key === 'F5';
+  if (blocked) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+};
+window.addEventListener('keydown', blockBrowserShortcuts, true);
+window.addEventListener('contextmenu', (event) => event.preventDefault(), true);
+
+function Window() {
+  useStickyTooltips();
+  return <LayersProvider>{view === 'scratchpad' ? <Scratchpad /> : <App />}</LayersProvider>;
+}
+
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>{view === 'overlay' ? <Overlay /> : <Window />}</React.StrictMode>,
+);

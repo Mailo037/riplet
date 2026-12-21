@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<style>.dark{display:none}@media (prefers-color-scheme:dark){.dark{display:inline}.light{display:none}}</style>
+<g class="light">
+  <defs>
+    <linearGradient id="light-tileFace" gradientUnits="userSpaceOnUse" x1="330" y1="0" x2="694" y2="1024"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6e5e1"/></linearGradient>
+    <linearGradient id="light-tileEdge" gradientUnits="userSpaceOnUse" x1="330" y1="0" x2="694" y2="1024"><stop offset="0" stop-color="#f4f3f0"/><stop offset="1" stop-color="#cfcec9"/></linearGradient>
+    <linearGradient id="light-markFace" gradientUnits="userSpaceOnUse" x1="390" y1="170" x2="634" y2="850"><stop offset="0" stop-color="#3b3b3d"/><stop offset="1" stop-color="#060606"/></linearGradient>
+    <linearGradient id="light-markEdge" gradientUnits="userSpaceOnUse" x1="390" y1="170" x2="634" y2="850"><stop offset="0" stop-color="#8c8c90"/><stop offset="1" stop-color="#3a3a3c"/></linearGradient>
+    <filter id="light-shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="20"/></filter>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#light-tileEdge)"/>
+  <rect x="7" y="7" width="1010" height="1010" rx="223" fill="url(#light-tileFace)"/>
+  <g transform="translate(512 512) scale(1.12) translate(-512 -512)">
+    <g filter="url(#light-shadow)" transform="translate(0 18)"><g opacity="0.22"><rect x="384" y="158" width="256" height="430" rx="128" fill="#000"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="#000" stroke-linecap="round" stroke-width="92"/></g></g>
+    <g opacity="1"><rect x="384" y="158" width="256" height="430" rx="128" fill="url(#light-markEdge)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#light-markEdge)" stroke-linecap="round" stroke-width="92"/></g>
+    <g opacity="0.4"><rect x="385.6" y="159.6" width="252.8" height="426.8" rx="126.4" fill="url(#light-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#light-markFace)" stroke-linecap="round" stroke-width="88.8"/></g>
+    <g opacity="0.4"><rect x="387.2" y="161.2" width="249.6" height="423.6" rx="124.8" fill="url(#light-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#light-markFace)" stroke-linecap="round" stroke-width="85.6"/></g>
+    <g opacity="0.4"><rect x="388.8" y="162.8" width="246.4" height="420.4" rx="123.2" fill="url(#light-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#light-markFace)" stroke-linecap="round" stroke-width="82.4"/></g>
+    <g opacity="0.4"><rect x="390.4" y="164.4" width="243.2" height="417.2" rx="121.6" fill="url(#light-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#light-markFace)" stroke-linecap="round" stroke-width="79.2"/></g>
+    <g opacity="1"><rect x="392" y="166" width="240" height="414" rx="120" fill="url(#light-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#light-markFace)" stroke-linecap="round" stroke-width="76"/></g>
+  </g>
+</g>
+<g class="dark">
+  <defs>
+    <linearGradient id="dark-tileFace" gradientUnits="userSpaceOnUse" x1="330" y1="0" x2="694" y2="1024"><stop offset="0" stop-color="#1a1a1b"/><stop offset="1" stop-color="#000000"/></linearGradient>
+    <linearGradient id="dark-tileEdge" gradientUnits="userSpaceOnUse" x1="330" y1="0" x2="694" y2="1024"><stop offset="0" stop-color="#5a5a5d"/><stop offset="1" stop-color="#1c1c1d"/></linearGradient>
+    <linearGradient id="dark-markFace" gradientUnits="userSpaceOnUse" x1="390" y1="170" x2="634" y2="850"><stop offset="0" stop-color="#e6e6e8"/><stop offset="1" stop-color="#939398"/></linearGradient>
+    <linearGradient id="dark-markEdge" gradientUnits="userSpaceOnUse" x1="390" y1="170" x2="634" y2="850"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8e8ea"/></linearGradient>
+    <filter id="dark-shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="20"/></filter>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#dark-tileEdge)"/>
+  <rect x="7" y="7" width="1010" height="1010" rx="223" fill="url(#dark-tileFace)"/>
+  <g transform="translate(512 512) scale(1.12) translate(-512 -512)">
+    <g filter="url(#dark-shadow)" transform="translate(0 18)"><g opacity="0.5"><rect x="384" y="158" width="256" height="430" rx="128" fill="#000"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="#000" stroke-linecap="round" stroke-width="92"/></g></g>
+    <g opacity="1"><rect x="384" y="158" width="256" height="430" rx="128" fill="url(#dark-markEdge)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#dark-markEdge)" stroke-linecap="round" stroke-width="92"/></g>
+    <g opacity="0.4"><rect x="385.6" y="159.6" width="252.8" height="426.8" rx="126.4" fill="url(#dark-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#dark-markFace)" stroke-linecap="round" stroke-width="88.8"/></g>
+    <g opacity="0.4"><rect x="387.2" y="161.2" width="249.6" height="423.6" rx="124.8" fill="url(#dark-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#dark-markFace)" stroke-linecap="round" stroke-width="85.6"/></g>
+    <g opacity="0.4"><rect x="388.8" y="162.8" width="246.4" height="420.4" rx="123.2" fill="url(#dark-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#dark-markFace)" stroke-linecap="round" stroke-width="82.4"/></g>
+    <g opacity="0.4"><rect x="390.4" y="164.4" width="243.2" height="417.2" rx="121.6" fill="url(#dark-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#dark-markFace)" stroke-linecap="round" stroke-width="79.2"/></g>
+    <g opacity="1"><rect x="392" y="166" width="240" height="414" rx="120" fill="url(#dark-markFace)"/><path d="M272 476A240 240 0 0 0 752 476M512 716V828" fill="none" stroke="url(#dark-markFace)" stroke-linecap="round" stroke-width="76"/></g>
+  </g>
+</g>
+</svg>

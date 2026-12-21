@@ -1,0 +1,54 @@
+# Using Riplet
+
+[Set up the engines and models](getting-started.md) before your first dictation.
+
+## Record in any app
+
+Place the cursor in your document. Press **Ctrl+Win** to start and again to finish. You can also use the small bar above the taskbar. The microphone on **Home** saves the result in History for you to copy.
+
+In **Settings → Recording**, choose a microphone and language. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
+
+- **Tap to toggle** starts and stops recording on separate presses.
+- **Hold to talk** records until you release the shortcut.
+- **Tap or hold** accepts both. A press of at least 300 milliseconds counts as a hold.
+
+Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
+
+## Write and insert text
+
+**Settings → Writing** controls the following options.
+
+| Action | How to use it |
+| --- | --- |
+| Paste last dictation | Place the cursor where the text belongs and press **Ctrl+Alt+Shift+V**. |
+| Fast mode | Dictate with just the speech model. You can clean up the text in History later with a text model. |
+| Insert text | Choose direct typing or a temporary clipboard paste. Clipboard paste requires empty or plain-text contents. Riplet tries to restore those contents unless you copied something else. |
+| App styles · Beta | Enter an executable name such as `outlook.exe`. Default, Formal and Chat use the text model even in Fast mode. Verbatim skips cleanup. |
+| Translation · Beta | Choose English or German. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |
+| Voice editing · Beta | Enable it, select up to 4,000 characters in a supported Windows app and press **Ctrl+Alt+Shift+E**. Say how to change the selection and press the shortcut again. |
+
+**Voice editing can replace text in another app.** Compare both versions. Riplet checks the selected text again before replacing it. If the selection changed or the app does not expose it through Windows UI Automation, use **Copy result** when available. Discarding a preview leaves the document unchanged.
+
+Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter sends a message, paste a multiline result manually or use clipboard paste.
+
+## Words, snippets and notes
+
+- **Dictionary → Words** pairs spoken phrases with preferred spellings.
+- **Dictionary → Snippets** stores exact text up to 10,000 characters. Say the trigger alone, for example “my signature”. Links and line breaks stay intact.
+- **Scratchpad** saves drafts automatically. Pin it to keep it above other windows. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
+
+## Review and recover text
+
+**History** lets you search, copy, replay and delete dictations. Open an entry to compare its raw and cleaned text. **Clean up again** uses the stored words. **Transcribe again** uses saved audio and lets you change the language. Review the new version before saving it as a separate entry.
+
+Use **Import audio** or drop one file onto the main window. Choose WAV, MP3, FLAC, M4A with AAC, or OGG with Vorbis. Files can be up to 250 MB and 30 minutes. Review the text, then copy, save or discard it. The source file stays in place.
+
+If Windows blocks insertion, copy the result from History. If ordinary speech recognition fails, look for a recovery recording under **Not finished**. When cleanup fails, the raw transcript is available. During long ordinary recordings Riplet periodically saves unfinished words locally. After an interruption they can appear in History as raw text.
+
+## Storage and startup
+
+In **Settings → Privacy**, set separate time limits for text and audio. Shortening a limit can delete existing items immediately. Expiring a dictation removes its attached audio too. Turning off **Save audio** stops saving new successful recordings. Failed dictations still keep recovery audio until a successful retry or the audio limit. **Forever** disables that expiry limit. Cleanup runs on startup, when limits change and hourly while running.
+
+In **Settings → Models → Engines**, **Keep speech model loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes and works with normal cleanup too.
+
+**Settings → General** controls the theme, full-screen bar and optional Windows startup. Closing the main window leaves Riplet in the notification area. Click its tray icon to reopen it or right-click and choose **Quit Riplet**. Press **Ctrl+B** to collapse or expand the sidebar.

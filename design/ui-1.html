@@ -1,0 +1,65 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Riplet draft 1</title>
+<style>
+@font-face{font-family:Inter;font-weight:400;src:url(../src/slate/fonts/inter-400.woff2)}
+@font-face{font-family:Inter;font-weight:500;src:url(../src/slate/fonts/inter-500.woff2)}
+@font-face{font-family:Inter;font-weight:600;src:url(../src/slate/fonts/inter-600.woff2)}
+:root{--bg:#ededec;--panel:#fafafa;--card:#fff;--ink:#141415;--dim:#5f5f64;--line:#e2e2e1;--soft:#f0f0ef;--btn1:#3b3b3d;--btn2:#0c0c0d;--edge:#8c8c90;--on:#fff;--warn:#c2392c}
+[data-theme=dark]{--bg:#0b0b0c;--panel:#131314;--card:#1b1b1d;--ink:#f2f2f3;--dim:#a0a0a6;--line:#29292c;--soft:#232326;--btn1:#e9e9eb;--btn2:#9d9da2;--edge:#fff;--on:#111;--warn:#ff7b6e}
+*{box-sizing:border-box}
+body{margin:0;font:400 14px/1.5 Inter,sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#app{height:100vh;display:grid;grid-template:38px 1fr/196px 1fr}
+.bar{grid-column:1/3;display:flex;align-items:center;gap:8px;padding-left:16px;font-weight:600;font-size:13px}
+.win{margin-left:auto;display:flex;height:100%}.win button{width:44px;display:grid;place-items:center;color:var(--dim)}.win button:hover{background:var(--line)}
+nav{padding:8px 10px 12px;display:flex;flex-direction:column;gap:2px}
+nav button{display:flex;align-items:center;gap:11px;height:36px;padding:0 11px;border-radius:9px;color:var(--dim);font-weight:500;text-align:left}
+nav button:hover{color:var(--ink)}nav .on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px #0001}nav .sp{flex:1}
+main{background:var(--panel);border-radius:14px;margin:0 10px 10px 0;overflow:auto;padding:26px 30px}
+h1{font-size:22px;font-weight:600;letter-spacing:-.02em;margin:0 0 18px}
+h2{font-size:13px;font-weight:600;color:var(--dim);margin:26px 0 8px}
+.rec{display:flex;align-items:center;gap:18px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.mic{width:60px;height:60px;flex:none;border-radius:17px;display:grid;place-items:center;color:var(--on);background:linear-gradient(165deg,var(--btn1),var(--btn2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--edge) 55%,transparent),0 6px 14px #0003;transition:transform .15s}
+.mic:hover{transform:translateY(-1px)}.mic:active{transform:scale(.96)}
+.rec strong{display:block;font-size:17px;font-weight:600;letter-spacing:-.01em}.rec .say{flex:1;color:var(--dim)}
+kbd{font:500 12px Inter;background:var(--soft);border-radius:6px;padding:2px 7px;color:var(--ink)}
+.nums{display:flex;gap:24px}.nums b{display:block;font-size:20px;font-weight:600;line-height:1.2}.nums span{font-size:12px;color:var(--dim)}
+.wave{display:flex;align-items:center;gap:3px;height:34px}.wave i{width:3px;border-radius:3px;height:calc(var(--h)*100%);background:var(--ink);animation:w .7s ease-in-out infinite alternate}
+@keyframes w{from{transform:scaleY(.25)}}
+.list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.row{display:grid;grid-template-columns:52px 1fr auto;gap:8px;padding:13px 10px 13px 18px;align-items:start}.row+.row{border-top:1px solid var(--line)}
+.row time{color:var(--dim);font-size:13px;line-height:21px}.row p{margin:0}.acts{display:flex}
+.ib{width:32px;height:32px;margin:-5px 0;border-radius:8px;display:grid;place-items:center;color:var(--dim)}.ib:hover{background:var(--soft);color:var(--ink)}
+.ask{grid-column:2/4;display:flex;align-items:center;gap:8px;color:var(--dim)}.ask span{flex:1}
+.b{height:34px;padding:0 14px;border-radius:9px;background:var(--soft);font-weight:500;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}.b:hover{filter:brightness(.97)}
+.b.k{background:var(--ink);color:var(--panel)}.b.w{background:var(--warn);color:var(--panel)}
+.in,.select select{height:38px;border:1px solid var(--line);border-radius:9px;background:var(--card);padding:0 12px;width:100%}
+.find{position:relative}.find svg{position:absolute;left:12px;top:11px;color:var(--dim)}.find .in{padding-left:36px}
+form{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-bottom:22px}form .b{height:38px}
+label{display:grid;gap:5px;font-weight:500;font-size:13px}
+.word{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 18px}.word+.word{border-top:1px solid var(--line)}.word span{color:var(--dim)}.word b{font-weight:500;flex:1}
+.set{display:flex;align-items:center;gap:20px;padding:14px 18px}.set+.set{border-top:1px solid var(--line)}.set>div:first-child{flex:1}.set small{display:block;color:var(--dim);font-size:13px}
+.select{position:relative;display:block;width:220px}.select select{appearance:none}.select svg{position:absolute;right:11px;top:11px;pointer-events:none;color:var(--dim)}
+.seg{display:flex;background:var(--soft);border-radius:9px;padding:3px}.seg button{height:30px;padding:0 13px;border-radius:7px}.seg .on{background:var(--card);box-shadow:0 1px 2px #0002}
+.none{color:var(--dim);text-align:center;padding:34px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style><div id="app"></div><script src="shared.js"></script><script>
+const nav = (p, i, t) => `<button class="${S.page === p ? 'on' : ''}" data-do="page:${p}" ${S.page === p ? 'aria-current="page"' : ''}>${ic(i)}${t}</button>`;
+const ib = (d, i, t) => `<button class="ib" data-do="${d}" aria-label="${t}" title="${t}">${ic(i, 16)}</button>`;
+const ask = (id) => S.ask === id ? `<div class="ask"><span>Delete this? It cannot be undone.</span><button class="b" data-do="ask:${id}">Keep</button><button class="b w" data-do="del:${id}">Delete</button></div>` : '';
+const row = (e, full) => `<div class="row"><time>${e.time}</time><p>${esc(e.text)}</p><div class="acts">${ib('play:' + e.id, S.playing === e.id ? 'pause' : 'play', 'Play recording')}${ib('copy:' + e.id, S.copied === e.id ? 'check' : 'copy', 'Copy')}${full ? ib('redo', 'redo', 'Reprocess') + ib('ask:' + e.id, 'trash', 'Delete') : ''}</div>${ask(e.id)}</div>`;
+const list = (l, full) => l.length ? groups(l).map(([d, x]) => `<h2>${d}</h2><div class="list">${x.map((e) => row(e, full)).join('')}</div>`).join('') : '<p class="none">Nothing found.</p>';
+const recorder = () => `<section class="rec"><button class="mic" data-do="rec" aria-label="${S.mode === 'rec' ? 'Stop' : 'Start dictation'}">${ic(S.mode === 'rec' ? 'stop' : 'mic', 27)}</button>
+ <div class="say"><strong>${{ idle: 'Ready when you are', rec: 'Listening', work: 'Cleaning up your words' }[S.mode]}</strong>${S.mode === 'idle' ? `Press <kbd>${S.key}</kbd> in any app` : S.mode === 'rec' ? 'Press again to finish' : 'One moment'}</div>
+ ${S.mode === 'idle' ? `<div class="nums"><div><b>${count(today())}</b><span>words today</span></div><div><b>${today().length}</b><span>dictations</span></div><div><b>${count(S.entries)}</b><span>this week</span></div></div>` : wave() + '<button class="b" data-do="cancel">Cancel</button>'}</section>`;
+const set = (t, s, c) => `<div class="set"><div>${t}${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
+const pages = {
+  home: () => `<h1>Home</h1>${recorder()}${list(S.entries.slice(0, 4))}`,
+  history: () => `<h1>History</h1><div class="find">${ic('search', 16)}<input class="in" id="q" aria-label="Search" placeholder="Search dictations" value="${esc(S.query)}"></div>${list(found(), true)}`,
+  words: () => `<h1>Dictionary</h1><form><label>When you say<input class="in" name="a" id="wa" placeholder="Spoken phrase" required></label><label>Write instead<input class="in" name="b" id="wb" placeholder="Preferred spelling" required></label><button class="b k">${ic('plus', 16)}Add</button></form><div class="list">${S.words.map((w) => `<div class="word"><span>${esc(w.a)}</span>${ic('arrow', 14)}<b>${esc(w.b)}</b>${ib('del:' + w.id, 'trash', 'Delete')}</div>`).join('')}</div>`,
+  settings: () => `<h1>Settings</h1><h2>Recording</h2><div class="list">${set('Speech language', '', choice('lang', ['Auto detect', 'German', 'English']))}${set('Shortcut', 'Works in every app', choice('key', ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space']))}${set('Microphone', '', choice('dev', ['System default', 'Headset']))}</div><h2>Models on this computer</h2><div class="list">${S.models.map((m) => set(m.name, `${m.kind}, ${m.size}`, m.state === 'use' ? 'In use' : `<button class="b" data-do="get:${m.id}">${ic('down', 16)}${m.state === 'load' ? 'Downloading' : 'Download'}</button>`)).join('')}</div><h2>Look</h2><div class="list">${set('Theme', '', `<div class="seg">${['light', 'dark'].map((t) => `<button class="${S.theme === t ? 'on' : ''}" data-do="theme:${t}">${t === 'light' ? 'Light' : 'Dark'}</button>`).join('')}</div>`)}</div>`,
+};
+const view = () => `<header class="bar"><img src="../public/icon.svg" width="20" height="20" alt="">Riplet<div class="win"><button aria-label="Minimize">${ic('min', 15)}</button><button aria-label="Maximize">${ic('max', 15)}</button><button aria-label="Close">${ic('x', 15)}</button></div></header>
+ <nav>${nav('home', 'mic', 'Home')}${nav('history', 'clock', 'History')}${nav('words', 'book', 'Dictionary')}<span class="sp"></span>${nav('settings', 'gear', 'Settings')}</nav><main class="scroll">${pages[S.page]()}</main>`;
+draw();
+</script></html>

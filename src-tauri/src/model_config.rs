@@ -1,0 +1,354 @@
+use serde::{Deserialize, Serialize};
+
+use crate::storage::Settings;
+
+pub const DEFAULT_SPEECH_MODEL_NAME: &str = "nemotron-3.5-asr-streaming-0.6b.q8_0.gguf";
+pub const DEFAULT_SPEECH_MODEL_URL: &str = "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/main/nemotron-3.5-asr-streaming-0.6b.q8_0.gguf";
+pub const DEFAULT_SPEECH_MODEL_SIZE: u64 = 742_090_464;
+pub const DEFAULT_SPEECH_MODEL_SHA256: &str =
+    "3fc991d3badad7277c11030a7519832cddaf2057aafed6d4b25147e953a070b1";
+pub const DEFAULT_TEXT_MODEL_NAME: &str = "Qwen3.5-0.8B-Q4_K_M.gguf";
+pub const DEFAULT_TEXT_MODEL_URL: &str =
+    "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf";
+pub const DEFAULT_TEXT_MODEL_SIZE: u64 = 532_517_120;
+pub const DEFAULT_TEXT_MODEL_SHA256: &str =
+    "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517";
+
+/// A downloadable model with its pinned size and checksum.
+pub struct CatalogModel {
+    pub id: &'static str,
+    pub kind: &'static str,
+    pub label: &'static str,
+    pub detail: &'static str,
+    pub file: &'static str,
+    pub url: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
+pub const DEFAULT_SPEECH_MODEL_ID: &str = "nemotron-3.5-asr-0.6b";
+pub const DEFAULT_TEXT_MODEL_ID: &str = "qwen3.5-0.8b";
+
+pub const CATALOG: &[CatalogModel] = &[
+    CatalogModel {
+        id: DEFAULT_SPEECH_MODEL_ID,
+        kind: "speech",
+        label: "Nemotron 3.5 ASR 0.6B",
+        detail: "Streaming speech recognition",
+        file: DEFAULT_SPEECH_MODEL_NAME,
+        url: DEFAULT_SPEECH_MODEL_URL,
+        size: DEFAULT_SPEECH_MODEL_SIZE,
+        sha256: DEFAULT_SPEECH_MODEL_SHA256,
+    },
+    CatalogModel {
+        id: DEFAULT_TEXT_MODEL_ID,
+        kind: "text",
+        label: "Qwen3.5 0.8B",
+        detail: "Quick dictation cleanup",
+        file: DEFAULT_TEXT_MODEL_NAME,
+        url: DEFAULT_TEXT_MODEL_URL,
+        size: DEFAULT_TEXT_MODEL_SIZE,
+        sha256: DEFAULT_TEXT_MODEL_SHA256,
+    },
+    CatalogModel {
+        id: "qwen3.5-2b",
+        kind: "text",
+        label: "Qwen3.5 2B",
+        detail: "For translation and voice editing",
+        file: "Qwen3.5-2B-Q4_K_M.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+        size: 1_280_835_840,
+        sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+    },
+    CatalogModel {
+        id: "qwen3.5-4b",
+        kind: "text",
+        label: "Qwen3.5 4B",
+        detail: "More detailed edits",
+        file: "Qwen3.5-4B-Q4_K_M.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+        size: 2_740_937_888,
+        sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+    },
+    CatalogModel {
+        id: "qwen3.5-9b",
+        kind: "text",
+        label: "Qwen3.5 9B",
+        detail: "Best quality, needs a strong GPU",
+        file: "Qwen3.5-9B-Q4_K_M.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+        size: 5_680_522_464,
+        sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    },
+];
+
+/// Look up a catalog model; `None` selects the default model for `kind`.
+pub fn catalog_model(kind: &str, id: Option<&str>) -> Result<&'static CatalogModel, String> {
+    let id = match (kind, id) {
+        (_, Some(id)) => id,
+        ("speech", None) => DEFAULT_SPEECH_MODEL_ID,
+        ("text", None) => DEFAULT_TEXT_MODEL_ID,
+        _ => return Err("Unknown model kind; expected 'speech' or 'text'".into()),
+    };
+    CATALOG
+        .iter()
+        .find(|model| model.id == id && model.kind == kind)
+        .ok_or_else(|| format!("Unknown {kind} model: {id}"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelStatus {
+    pub speech: bool,
+    pub text: bool,
+}
+
+// Check the GGUF signature; downloaded models additionally require a full checksum.
+pub fn path_status(path: Option<&str>) -> bool {
+    use std::io::Read;
+    path.filter(|value| !value.trim().is_empty())
+        .is_some_and(|value| {
+            let mut header = [0u8; 4];
+            std::fs::File::open(value)
+                .is_ok_and(|mut file| file.read_exact(&mut header).is_ok() && &header == b"GGUF")
+        })
+}
+
+pub fn model_status(settings: &Settings) -> ModelStatus {
+    ModelStatus {
+        speech: path_status(settings.speech_model_path.as_deref()),
+        text: path_status(settings.text_model_path.as_deref()),
+    }
+}
+
+/// Prefer the first installed larger local model for translation. The small
+/// 0.8B model is intentionally kept for quick cleanup and is weak at this task.
+pub fn preferred_translation_model(settings: &Settings) -> Option<String> {
+    let current = settings.text_model_path.as_deref()?;
+    let current_name = std::path::Path::new(current)
+        .file_name()?
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    if !current_name.contains("0.8b") {
+        return None;
+    }
+    let directory = std::path::Path::new(current).parent()?;
+    ["qwen3.5-2b", "qwen3.5-4b", "qwen3.5-9b"]
+        .into_iter()
+        .filter_map(|id| {
+            catalog_model("text", Some(id))
+                .ok()
+                .map(|model| (directory.join(model.file), model.size))
+        })
+        .find(|(path, size)| {
+            std::fs::metadata(path).is_ok_and(|meta| {
+                meta.is_file()
+                    && meta.len() == *size
+                    && path_status(path.to_str())
+            })
+        })
+        .map(|(path, _)| path.to_string_lossy().into_owned())
+}
+
+#[derive(Debug)]
+pub struct Engine {
+    pub path: std::path::PathBuf,
+    pub device: Option<String>,
+    pub backend: Option<String>,
+}
+
+impl Engine {
+    pub fn command(&self) -> std::process::Command {
+        std::process::Command::new(&self.path)
+    }
+    pub fn select_device(&self, command: &mut std::process::Command) {
+        if let Some(device) = &self.device {
+            command.arg("--device").arg(device);
+        }
+    }
+}
+
+pub fn engine(configured: &str, kind: &str) -> Engine {
+    let custom = Engine {
+        path: configured.into(),
+        device: None,
+        backend: None,
+    };
+    if !matches!(
+        (kind, configured),
+        ("speech", "nemo-speech" | "nemo-speech.exe")
+            | ("text", "llama-server" | "llama-server.exe")
+    ) {
+        return custom;
+    }
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+        return custom;
+    };
+    let root = std::path::PathBuf::from(base)
+        .join("app.riplet.desktop")
+        .join("runtimes");
+    let Some(manifest) = std::fs::read(root.join("runtimes.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    else {
+        return custom;
+    };
+    let Some(path) = manifest[kind].as_str().map(std::path::PathBuf::from) else {
+        return custom;
+    };
+    let (Ok(root), Ok(path)) = (root.canonicalize(), path.canonicalize()) else {
+        return custom;
+    };
+    if !path.starts_with(root) || !path.is_file() {
+        return custom;
+    }
+    let device = manifest[format!("{kind}_device")]
+        .as_str()
+        .filter(|value| {
+            let index = if kind == "speech" {
+                value.strip_prefix("vulkan:")
+            } else {
+                value
+                    .strip_prefix("CUDA")
+                    .or_else(|| value.strip_prefix("Vulkan"))
+            };
+            index.is_some_and(|n| n.parse::<u32>().is_ok())
+        })
+        .map(str::to_owned);
+    let backend = if let Some(device) = &device {
+        let api = if device.starts_with("CUDA") {
+            "CUDA"
+        } else {
+            "Vulkan"
+        };
+        manifest["gpu"]
+            .as_str()
+            .map(|name| format!("{api} \u{b7} {name}"))
+    } else {
+        Some("CPU".to_string())
+    };
+    Engine {
+        path,
+        device,
+        backend,
+    }
+}
+
+pub fn bundled_models(dir: &std::path::Path) -> Option<(String, String)> {
+    let installed = |kind, id| {
+        let model = catalog_model(kind, id).ok()?;
+        let path = dir.join(model.file);
+        let meta = std::fs::symlink_metadata(&path).ok()?;
+        if !meta.is_file() || meta.len() != model.size || !path_status(path.to_str()) {
+            return None;
+        }
+        Some(path.to_string_lossy().into_owned())
+    };
+    // Keep an earlier preinstalled pair usable even before the first settings save.
+    Some((
+        installed("speech", None)?,
+        installed("text", None).or_else(|| installed("text", Some("qwen3.5-2b")))?,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_lookups_respect_kind_and_defaults() {
+        assert_eq!(
+            catalog_model("text", None).unwrap().id,
+            DEFAULT_TEXT_MODEL_ID
+        );
+        assert_eq!(
+            catalog_model("speech", None).unwrap().id,
+            DEFAULT_SPEECH_MODEL_ID
+        );
+        assert_eq!(
+            catalog_model("text", Some("qwen3.5-2b")).unwrap().size,
+            1_280_835_840
+        );
+        assert_eq!(catalog_model("text", None).unwrap().size, 532_517_120);
+        assert!(catalog_model("speech", Some("qwen3.5-2b")).is_err());
+        assert!(catalog_model("text", Some("../evil")).is_err());
+        for model in CATALOG {
+            assert!(
+                model.url.starts_with("https://huggingface.co/") && model.url.ends_with(model.file)
+            );
+            assert_eq!(model.sha256.len(), 64);
+        }
+    }
+
+    #[test]
+    fn preinstalled_pair_requires_both_files_and_respects_saved_choices() {
+        use std::{fs::File, io::Write};
+        let temp = tempfile::tempdir().unwrap();
+        let models = temp.path().join("models");
+        std::fs::create_dir(&models).unwrap();
+        for kind in ["speech", "text"] {
+            assert!(bundled_models(&models).is_none());
+            let model = catalog_model(kind, None).unwrap();
+            let mut f = File::create(models.join(model.file)).unwrap();
+            f.write_all(b"GGUF").unwrap();
+            f.set_len(model.size).unwrap();
+        }
+        let db = crate::storage::Storage::open(&temp.path().join("riplet.sqlite")).unwrap();
+        let initial = db.get_settings().unwrap();
+        assert_eq!(
+            initial.text_model_path.unwrap(),
+            models.join(DEFAULT_TEXT_MODEL_NAME).to_string_lossy()
+        );
+        // An older installation may have only the former 2B default.
+        let previous = catalog_model("text", Some("qwen3.5-2b")).unwrap();
+        let old_path = models.join(previous.file);
+        std::fs::rename(models.join(DEFAULT_TEXT_MODEL_NAME), &old_path).unwrap();
+        File::options()
+            .write(true)
+            .open(&old_path)
+            .unwrap()
+            .set_len(previous.size)
+            .unwrap();
+        assert_eq!(
+            db.get_settings().unwrap().text_model_path.unwrap(),
+            old_path.to_string_lossy()
+        );
+        let mut custom = Settings::default();
+        custom.speech_model_path = Some("custom.gguf".into());
+        db.save_settings(custom.clone()).unwrap();
+        assert_eq!(db.get_settings().unwrap(), custom);
+    }
+
+    #[test]
+    fn translation_prefers_an_installed_larger_model() {
+        use std::fs::File;
+        let temp = tempfile::tempdir().unwrap();
+        let small = temp.path().join(DEFAULT_TEXT_MODEL_NAME);
+        std::fs::write(&small, b"GGUF").unwrap();
+        File::options().write(true).open(&small).unwrap().set_len(DEFAULT_TEXT_MODEL_SIZE).unwrap();
+        let larger_model = catalog_model("text", Some("qwen3.5-2b")).unwrap();
+        let larger = temp.path().join(larger_model.file);
+        std::fs::write(&larger, b"GGUF").unwrap();
+        File::options().write(true).open(&larger).unwrap().set_len(larger_model.size).unwrap();
+        let mut settings = Settings::default();
+        settings.text_model_path = Some(small.to_string_lossy().into_owned());
+        assert_eq!(
+            preferred_translation_model(&settings),
+            Some(larger.to_string_lossy().into_owned())
+        );
+        settings.text_model_path = Some(larger.to_string_lossy().into_owned());
+        assert_eq!(preferred_translation_model(&settings), None);
+    }
+
+    #[test]
+    fn missing_or_unset_models_are_unavailable() {
+        assert!(!path_status(None));
+        assert!(!path_status(Some("  ")));
+        assert_eq!(
+            model_status(&Settings::default()),
+            ModelStatus {
+                speech: false,
+                text: false
+            }
+        );
+    }
+}

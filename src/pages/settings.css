@@ -1,0 +1,329 @@
+/* Keep one navigation row and group related settings on a shared surface. */
+.settings > nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s5);
+  margin-bottom: var(--s5);
+  border-bottom: 1px solid var(--divider);
+}
+
+.settings > nav .nav-link {
+  width: auto;
+  padding: 0 0 var(--s2);
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  gap: var(--s2);
+  border-radius: 0;
+  color: var(--ink-3);
+}
+
+.settings > nav .nav-link:hover,
+.settings > nav .nav-link[aria-current] {
+  color: var(--ink);
+}
+
+.settings > nav .nav-link[aria-current] {
+  background: transparent;
+  border-color: currentColor;
+}
+
+.settings-panel .stack {
+  gap: 0;
+  background: var(--tile);
+  border-radius: var(--radius);
+  padding-block: var(--s1);
+}
+
+.settings-panel .stack > * {
+  position: relative;
+  background: transparent;
+}
+
+.settings-panel .stack > .setting {
+  min-height: 56px;
+  padding-block: var(--s3);
+}
+
+.settings-panel > .stack + .stack,
+.settings-details {
+  margin-top: var(--s4);
+}
+
+.settings-panel .model-tools {
+  margin-top: var(--s4);
+  padding-block: 0;
+}
+
+.model-tools .settings-details {
+  margin-top: 0;
+}
+
+.model-tools .settings-details .reveal.open {
+  margin: 0;
+}
+
+.model-tools .settings-details .stack {
+  padding: 0 var(--s1) var(--s2);
+}
+
+.model-tools .settings-details .stack > .tile {
+  padding-inline: var(--s3);
+}
+
+.model-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control);
+  margin-bottom: var(--s2);
+}
+
+.setting + .model-group {
+  margin-top: var(--s4);
+}
+
+.model-heading h2 {
+  margin: 0;
+  font-size: var(--heading);
+  color: var(--ink);
+}
+
+.model-heading .button {
+  background: var(--tile);
+  font-size: var(--small);
+}
+
+.model-group .setting .select {
+  width: clamp(210px, 42cqi, 256px);
+}
+
+.settings-details > .button {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: var(--row);
+  height: auto;
+  padding-block: var(--s3);
+  text-align: left;
+  background: var(--tile);
+  font-weight: 500;
+  white-space: normal;
+}
+
+.settings-details > .button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-right: auto;
+  flex: none;
+}
+
+.settings-details > .button > small {
+  color: var(--ink-3);
+  font-size: var(--small);
+  text-align: right;
+}
+
+.settings-details > .button svg {
+  color: var(--ink-3);
+}
+
+.settings-details > .button:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+.settings-details > .button:active:not(:disabled) {
+  transform: none;
+}
+
+.settings-details .reveal.open {
+  margin-block: var(--s2) var(--s4);
+}
+
+.settings-hint {
+  color: var(--ink-3);
+  margin: var(--s2) var(--s4) var(--s3);
+  font-size: var(--small);
+}
+
+.settings-group > h2 {
+  margin: var(--s4) 0 var(--s2);
+}
+
+.setting-warning {
+  color: var(--danger);
+}
+
+.microphone-controls {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+}
+
+.setting .select {
+  width: clamp(176px, 34cqi, 224px);
+}
+
+.setting-text > small kbd {
+  margin-right: 4px;
+}
+
+.state {
+  height: var(--control);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink-2);
+  font-size: var(--small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.state svg {
+  color: var(--accent);
+}
+
+.engine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+
+.download {
+  margin-bottom: var(--s3);
+  padding: var(--s4);
+}
+
+.download-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  margin-bottom: var(--s3);
+}
+
+.progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--lift);
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  transition: width var(--calm) ease-out;
+}
+
+.path {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3) var(--s2) var(--s4);
+}
+
+.path > span {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.path .field {
+  background: var(--lift);
+  border-radius: var(--radius-in);
+}
+
+.app-style-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+  padding: var(--s3);
+}
+
+.app-style-form .field {
+  background: var(--surface);
+}
+
+.app-style-form .select {
+  width: 144px;
+}
+
+.app-style-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+}
+
+.app-style-controls .select {
+  width: 144px;
+}
+
+.app-style-empty .setting-text > span {
+  color: var(--ink-2);
+}
+
+@container (max-width: 600px) {
+  .settings > nav {
+    gap: var(--s4);
+    margin-bottom: var(--s4);
+  }
+
+  .settings > nav .nav-link {
+    gap: var(--s1);
+    font-size: var(--small);
+  }
+
+  .settings > nav .nav-link svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+@container (max-width: 440px) {
+  .setting {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--s3);
+  }
+
+  .setting .select, .model-group .setting .select {
+    width: 100%;
+  }
+
+  .microphone-controls {
+    width: 100%;
+  }
+
+  .microphone-controls .select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .app-style-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-style-form .select {
+    width: 100%;
+  }
+
+  .app-style-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .app-style-controls .select {
+    flex: 1;
+    width: auto;
+  }
+
+  .path {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+    padding: var(--s3);
+  }
+}

@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Riplet draft 2</title>
+<style>
+@font-face{font-family:Inter;font-weight:400;src:url(../src/slate/fonts/inter-400.woff2)}
+@font-face{font-family:Inter;font-weight:500;src:url(../src/slate/fonts/inter-500.woff2)}
+@font-face{font-family:Inter;font-weight:600;src:url(../src/slate/fonts/inter-600.woff2)}
+:root{--bg:#f6f3ec;--side:#ebe7dd;--ink:#211e19;--dim:#6d675b;--pick:#fdfbf6;--line:#cfc7b5;--hot:#e8890c;--dock:#211e19;--ondock:#f8f4ea;--warn:#b23a2e}
+[data-theme=dark]{--bg:#191714;--side:#121110;--ink:#f3eee3;--dim:#a79f90;--pick:#26231e;--line:#4a453c;--hot:#ffae3d;--dock:#f3eee3;--ondock:#1b1916;--warn:#ff8a78}
+*{box-sizing:border-box}
+body{margin:0;font:400 14px/1.5 Inter,sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+#app{height:100vh;display:grid;grid-template:46px 1fr/306px 1fr;position:relative}
+.l{grid-row:1/3;background:var(--side);display:flex;flex-direction:column;min-height:0}
+.brand{height:46px;display:flex;align-items:center;gap:9px;padding:0 12px 0 16px;font-weight:600;flex:none}.brand button{margin-left:auto}
+.find{position:relative;margin:4px 12px 8px}.find svg{position:absolute;left:12px;top:10px;color:var(--dim)}.find input{width:100%;height:36px;border:0;border-radius:18px;background:var(--pick);padding:0 14px 0 36px}
+.items{overflow:auto;flex:1;padding:0 8px 16px}.items h2{font-size:12px;font-weight:500;color:var(--dim);margin:12px 10px 4px}
+.it{display:block;width:100%;text-align:left;padding:10px;border-radius:12px}.it:hover{background:color-mix(in srgb,var(--pick) 50%,transparent)}.it.on{background:var(--pick)}
+.it p{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.it small{color:var(--dim)}
+.t{display:flex;align-items:center}.tabs{display:flex;gap:4px;padding-left:34px}
+.tabs button{height:46px;padding:0 10px;color:var(--dim);font-weight:500;position:relative}.tabs .on{color:var(--ink)}.tabs .on:after{content:"";position:absolute;left:10px;right:10px;bottom:6px;height:2px;border-radius:2px;background:var(--hot)}
+.win{margin-left:auto;display:flex;height:100%}.win button{width:42px;display:grid;place-items:center;color:var(--dim)}.win button:hover{background:var(--side)}
+.r{overflow:auto;padding:34px 44px 120px}
+.meta{display:flex;align-items:center;color:var(--dim);margin-bottom:18px}.meta span{flex:1}
+.text{font:400 27px/1.5 "Palatino Linotype","Book Antiqua",Georgia,serif;letter-spacing:-.005em;margin:0;max-width:600px;text-wrap:pretty}.text.raw{font:400 17px/1.75 Consolas,monospace;color:var(--dim)}
+.ib{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--dim)}.ib:hover{background:var(--side);color:var(--ink)}
+.ln{color:var(--dim);text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line);padding:0;margin-top:26px}.ln:hover{color:var(--ink)}
+.ask{display:flex;gap:10px;align-items:center;margin-top:22px}
+.b{height:36px;border-radius:18px;padding:0 16px;background:var(--side);font-weight:500;display:inline-flex;gap:7px;align-items:center}.b.w{background:var(--warn);color:var(--bg)}.b.k{background:var(--ink);color:var(--bg)}
+.dock{position:absolute;left:calc(306px + (100% - 306px)/2);bottom:24px;transform:translateX(-50%);height:60px;border-radius:30px;background:var(--dock);color:var(--ondock);display:flex;align-items:center;gap:16px;padding:0 7px 0 24px;box-shadow:0 14px 34px #0004;white-space:nowrap}
+.dock .go{width:46px;height:46px;border-radius:50%;background:var(--hot);color:#211e19;display:grid;place-items:center}.dock .go:active{transform:scale(.95)}.dock kbd{font:500 13px Inter;opacity:.65}.dock .c{opacity:.7}
+.wave{display:flex;align-items:center;gap:3px;height:30px}.wave i{width:3px;border-radius:3px;height:calc(var(--h)*100%);background:currentColor;animation:w .7s ease-in-out infinite alternate}
+@keyframes w{from{transform:scaleY(.25)}}
+h1{font:400 30px/1.2 "Palatino Linotype",Georgia,serif;margin:0 0 24px}
+form{display:flex;gap:10px;margin-bottom:26px}form input,.select select{height:40px;border:0;border-radius:12px;background:var(--side);padding:0 14px;width:100%}form .b{height:40px;border-radius:12px}
+.word{display:flex;align-items:center;gap:14px;padding:8px 0;font-size:17px}.word span{color:var(--dim)}.word b{font-weight:500;flex:1}
+.set{display:flex;align-items:center;gap:20px;padding:12px 0}.set div{flex:1}.set small{display:block;color:var(--dim)}h3{font-size:14px;font-weight:600;margin:26px 0 4px;color:var(--dim)}
+.select{position:relative;width:220px}.select select{appearance:none}.select svg{position:absolute;right:12px;top:12px;pointer-events:none}
+.none{color:var(--dim);padding:20px 10px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style><div id="app"></div><script src="shared.js"></script><script>
+if (S.page === 'home' || S.page === 'history') S.page = 'text';
+act.open = (v) => { act.sel(v); S.page = 'text'; };
+const ib = (d, i, t) => `<button class="ib" data-do="${d}" aria-label="${t}" title="${t}">${ic(i, 18)}</button>`;
+const tab = (p, t) => `<button class="${S.page === p ? 'on' : ''}" data-do="page:${p}">${t}</button>`;
+const set = (t, s, c) => `<div class="set"><div>${t}${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
+const pages = {
+  text: () => {
+    const e = S.entries.find((x) => x.id === S.sel);
+    if (!e) return '<p class="none">No dictations yet.</p>';
+    return `<div class="meta"><span>${e.day}, ${e.time}, ${e.len}</span>${ib('play:' + e.id, S.playing === e.id ? 'pause' : 'play', 'Play recording')}${ib('copy:' + e.id, S.copied === e.id ? 'check' : 'copy', 'Copy')}${ib('redo', 'redo', 'Reprocess')}${ib('ask:' + e.id, 'trash', 'Delete')}</div><p class="text ${S.raw ? 'raw' : ''}">${esc(S.raw ? e.raw : e.text)}</p>${S.ask === e.id ? `<div class="ask">Delete this dictation?<button class="b" data-do="ask:${e.id}">Keep</button><button class="b w" data-do="del:${e.id}">Delete</button></div>` : `<button class="ln" data-do="raw">${S.raw ? 'Show clean text' : 'Show what you really said'}</button>`}`;
+  },
+  words: () => `<h1>Dictionary</h1><form><input name="a" id="wa" aria-label="When you say" placeholder="When you say" required><input name="b" id="wb" aria-label="Write instead" placeholder="Write instead" required><button class="b k">Add</button></form>${S.words.map((w) => `<div class="word"><span>${esc(w.a)}</span>${ic('arrow', 15)}<b>${esc(w.b)}</b>${ib('del:' + w.id, 'trash', 'Delete')}</div>`).join('')}`,
+  settings: () => `<h1>Settings</h1>${set('Speech language', '', choice('lang', ['Auto detect', 'German', 'English']))}${set('Shortcut', 'Works in every app', choice('key', ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space']))}${set('Microphone', '', choice('dev', ['System default', 'Headset']))}<h3>Models on this computer</h3>${S.models.map((m) => set(m.name, `${m.kind}, ${m.size}`, m.state === 'use' ? 'In use' : `<button class="b" data-do="get:${m.id}">${m.state === 'load' ? 'Downloading' : 'Download'}</button>`)).join('')}`,
+};
+const items = (l) => groups(l).map(([d, x]) => `<h2>${d}</h2>${x.map((e) => `<button class="it ${S.page === 'text' && S.sel === e.id ? 'on' : ''}" data-do="open:${e.id}"><p>${esc(e.text)}</p><small>${e.time}</small></button>`).join('')}`).join('');
+const view = () => `<aside class="l"><div class="brand"><img src="../public/icon.svg" width="24" height="24" alt="">Riplet<button class="ib" data-do="theme" aria-label="Switch light and dark">${ic(S.theme === 'dark' ? 'sun' : 'moon', 17)}</button></div><div class="find">${ic('search', 16)}<input id="q" aria-label="Search" placeholder="Search" value="${esc(S.query)}"></div><div class="items scroll">${items(found()) || '<p class="none">Nothing found.</p>'}</div></aside>
+ <header class="t"><div class="tabs">${tab('text', 'Text')}${tab('words', 'Dictionary')}${tab('settings', 'Settings')}</div><div class="win"><button aria-label="Minimize">${ic('min', 15)}</button><button aria-label="Maximize">${ic('max', 15)}</button><button aria-label="Close">${ic('x', 15)}</button></div></header>
+ <main class="r">${pages[S.page]()}</main>
+ <div class="dock">${S.mode === 'idle' ? `Start speaking <kbd>${S.key}</kbd>` : `${S.mode === 'rec' ? wave(22) : 'Cleaning up your words'}<button class="c" data-do="cancel" aria-label="Cancel">${ic('x', 18)}</button>`}<button class="go" data-do="rec" aria-label="${S.mode === 'rec' ? 'Stop' : 'Start dictation'}">${ic(S.mode === 'rec' ? 'stop' : 'mic', 22)}</button></div>`;
+draw();
+</script></html>

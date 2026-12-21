@@ -1,0 +1,176 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Riplet draft 3</title>
+<style>
+@font-face{font-family:Figtree;font-weight:300 900;src:url(fonts/figtree.woff2) format("woff2")}
+/* Tokens: everything below uses only these. */
+:root{
+  --bg:#ececea;--surface:#fafaf9;--tile:#f0f0ee;--lift:#e4e4e1;--ink:#1a1a1b;--accent:#f0a43a;--on-accent:#1a1a1b;--danger:#b5362a;--shade:#0005;
+  --ink-2:color-mix(in srgb,var(--ink) 74%,transparent);--ink-3:color-mix(in srgb,var(--ink) 66%,transparent);--ink-4:color-mix(in srgb,var(--ink) 20%,transparent);
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--radius:12px;--radius-sm:6px;--control:36px;--row:48px;
+  --small:13px;--body:14px;--title:22px;--ease:cubic-bezier(.22,.8,.3,1);--quick:150ms;--calm:240ms}
+[data-theme=dark]{--bg:#0d0d0e;--surface:#151516;--tile:#1e1e20;--lift:#2b2b2e;--ink:#f3f3f4;--danger:#ff8375;--shade:#000a}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--ink-4) transparent}
+body{margin:0;overflow:hidden;font:400 var(--body)/1.5 Figtree,sans-serif;color:var(--ink);background:var(--bg);transition:background var(--calm) var(--ease)}
+button,input{font:inherit;color:inherit;border:0;background:none;padding:0}button{cursor:pointer}h1,h2,p{margin:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@keyframes in{from{opacity:0}}@keyframes rise{from{opacity:0;transform:translateY(6px)}}@keyframes wave{from{transform:scaleY(.25)}}
+
+/* Base parts */
+.btn{height:var(--control);padding:0 var(--s4);border-radius:var(--radius);display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);font-weight:600;white-space:nowrap;background:var(--lift);transition:background var(--quick),transform var(--quick) var(--ease),opacity var(--quick)}
+.btn:hover{background:color-mix(in srgb,var(--lift) 88%,var(--ink))}.btn:active{transform:scale(.97)}
+.btn.main{background:var(--accent);color:var(--on-accent)}.btn.main:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}.btn.bad{background:var(--danger);color:var(--surface)}
+.btn.icon{width:var(--control);padding:0;background:none;color:var(--ink-3)}.btn.icon:hover{background:var(--lift);color:var(--ink)}
+.btn.mic{width:56px;height:56px}
+.tile{background:var(--tile);border-radius:var(--radius)}
+.field{height:var(--control);width:100%;padding:0 var(--s3);border-radius:var(--radius);background:var(--tile)}.field::placeholder{color:var(--ink-3);opacity:1}
+.pick{width:210px;justify-content:space-between;padding:0 var(--s3);font-weight:500}
+.empty{padding:var(--s6);text-align:center;color:var(--ink-3)}
+.scroll{overflow:hidden auto;--t:0px;--b:0px;mask-image:linear-gradient(transparent,#000 var(--t),#000 calc(100% - var(--b)),transparent)}
+.fade{animation:in var(--calm) var(--ease)}.rise{animation:rise var(--calm) var(--ease)}
+
+/* Frame */
+#app{height:100vh;display:flex;flex-direction:column}
+.bar{height:40px;flex:none;display:flex;align-items:center;gap:var(--s2);padding-left:var(--s4);font-weight:600;user-select:none}
+.bar .end{margin-left:auto;display:flex;height:100%}.bar .end button{width:44px;display:grid;place-items:center;color:var(--ink-3);transition:background var(--quick)}.bar .end button:hover{background:var(--lift);color:var(--ink)}
+.body{flex:1;display:flex;min-height:0}
+aside{width:184px;flex:none;overflow:hidden;display:flex;flex-direction:column;gap:var(--s1);padding:var(--s1) var(--s2) var(--s2);transition:width var(--calm) var(--ease) 80ms}
+aside .gap{flex:1}
+.nav{height:var(--control);flex:none;width:100%;display:flex;align-items:center;gap:var(--s3);padding:0 11px;border-radius:var(--radius);color:var(--ink-2);font-weight:500;white-space:nowrap;overflow:hidden;transition:background var(--calm) var(--ease),color var(--quick)}
+.nav svg{flex:none}.nav:hover{color:var(--ink)}.nav[aria-current]{background:var(--lift);color:var(--ink)}
+.nav span{transition:opacity 120ms ease-out 160ms}
+.slim aside{width:56px}.slim aside .nav span{opacity:0;transition-delay:0ms}
+main{flex:1;min-width:0;background:var(--surface);border-radius:var(--radius) 0 0 0;transition:background var(--calm) var(--ease)}
+#page{height:100%;padding:var(--s5) var(--s6) var(--s6)}.page{max-width:820px;margin:0 auto}
+h1{font-size:var(--title);font-weight:600;line-height:1.3;margin-bottom:var(--s4)}h2{font-size:var(--small);font-weight:600;color:var(--ink-3);margin:var(--s5) 0 var(--s2)}
+
+/* Dictation */
+.rec{display:flex;align-items:center;gap:var(--s4);padding:var(--s4)}.rec .say{flex:1}.rec strong{display:block;font-size:17px;font-weight:600}.rec .say span{color:var(--ink-2)}
+kbd{font:600 var(--small) Figtree;padding:2px var(--s2);border-radius:var(--radius-sm);background:var(--lift);color:var(--ink)}
+.nums{display:flex;gap:var(--s5);padding-right:var(--s2)}.nums b{display:block;font-size:20px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums}.nums span{font-size:var(--small);color:var(--ink-3)}
+.wave{display:flex;align-items:center;gap:3px;height:32px;color:var(--accent)}.wave i{width:3px;height:calc(var(--h)*100%);border-radius:var(--radius-sm);background:currentColor;animation:wave .7s ease-in-out infinite alternate}
+
+/* One row for dictations, words and settings */
+.rows{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1)}
+.row{transition:background var(--quick);user-select:none;-webkit-touch-callout:none}.row:hover,.row.open{background:color-mix(in srgb,var(--tile) 55%,var(--lift))}
+.line{min-height:var(--row);display:flex;align-items:center;gap:var(--s3);padding:0 6px 0 var(--s4)}
+.line .btn{position:relative;z-index:1}
+.line .go{flex:1;min-width:0;height:var(--row);display:flex;align-items:center;gap:var(--s3);text-align:left}
+.line time,.line .dim{color:var(--ink-3)}.line time{width:42px;font-variant-numeric:tabular-nums}
+.line p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:opacity var(--quick)}.open .line p{opacity:0}
+.more{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:margin var(--calm) var(--ease),grid-template-rows var(--calm) var(--ease),opacity var(--calm) var(--ease),visibility var(--calm)}.open .more{margin-top:-37px;grid-template-rows:1fr;opacity:1;visibility:visible}
+.more>div{overflow:hidden}.more p{padding:0 var(--s4) var(--s4) 70px;margin-right:84px;font-size:16px;line-height:1.6;max-width:68ch;user-select:text}.more .do{display:flex;gap:var(--s2);padding:0 var(--s4) var(--s4) 70px}
+.row.gone{opacity:0;transform:translateX(8px);transition:opacity var(--calm),transform var(--calm)}
+.setting{display:flex;align-items:center;gap:var(--s4);min-height:60px;padding:var(--s2) var(--s3) var(--s2) var(--s4)}.setting>div:first-child{flex:1}.setting small{display:block;font-size:var(--small);color:var(--ink-3)}
+.split{display:grid;grid-template-columns:168px 1fr;gap:var(--s5);align-items:start}.split nav{display:grid;gap:var(--s1)}
+.seg{display:flex;padding:var(--s1);gap:var(--s1);background:var(--lift);border-radius:var(--radius)}.seg button{height:28px;padding:0 var(--s3);border-radius:calc(var(--radius) - var(--s1));font-weight:500;transition:background var(--calm)}.seg [aria-pressed=true]{background:var(--surface)}
+form{display:grid;grid-template-columns:1fr 1fr auto;gap:var(--s2);margin-bottom:var(--s5)}.find{position:relative}.find svg{position:absolute;left:var(--s3);top:9px;color:var(--ink-3)}.find .field{padding-left:38px}
+
+/* Things on top */
+.menu,.tip,.toast{position:fixed;z-index:5;opacity:0;visibility:hidden;transition:opacity var(--quick),transform var(--quick) var(--ease),visibility var(--quick)}
+.menu{min-width:180px;padding:var(--s1);border-radius:var(--radius);background:var(--lift);transform:scale(.97);box-shadow:0 8px 24px var(--shade)}.menu.on,.toast.on,.tip.on{opacity:1;visibility:visible;transform:none}
+.menu button{width:100%;height:32px;display:flex;align-items:center;gap:var(--s3);padding:0 var(--s2);border-radius:calc(var(--radius) - var(--s1));text-align:left}.menu button:hover,.menu button:focus{background:var(--surface);outline:0}.menu .bad{color:var(--danger);margin-top:var(--s2)}.menu i{width:16px;height:16px}
+.tip{padding:var(--s1) var(--s2);border-radius:var(--radius-sm);background:var(--ink);color:var(--surface);font-size:var(--small);pointer-events:none;transform:translateX(-4px)}
+.toast{left:50%;bottom:var(--s5);translate:-50%;padding:var(--s2) var(--s4);border-radius:var(--radius);background:var(--ink);color:var(--surface);font-weight:500;transform:translateY(8px)}
+.ask{position:fixed;inset:0;z-index:4;display:grid;place-items:center;background:var(--shade);opacity:0;visibility:hidden;transition:opacity var(--calm),visibility var(--calm)}.ask.on{opacity:1;visibility:visible}
+.ask>div{width:340px;padding:var(--s5);border-radius:var(--radius);background:var(--surface)}.ask strong{font-size:17px}.ask p{color:var(--ink-2);margin:var(--s1) 0 var(--s5)}.ask .do{display:flex;justify-content:flex-end;gap:var(--s2)}
+@media(prefers-reduced-motion:reduce){*{animation-duration:80ms!important;animation-iteration-count:1!important;transition-duration:80ms!important;transition-delay:0ms!important;transform:none!important}}
+</style>
+<div id="app"></div><div class="menu" id="menu" role="menu"></div><div class="tip" id="tip"></div><div class="toast" id="toast" role="status"></div>
+<div class="ask" id="ask" role="dialog" aria-modal="true" aria-labelledby="askt"><div><strong id="askt">Delete this?</strong><p>You cannot get it back.</p><div class="do"><button class="btn" id="keep">Keep</button><button class="btn bad" id="kill">Delete</button></div></div></div>
+<script src="shared.js"></script><script>
+const $ = (id) => document.getElementById(id);
+try { S.side = localStorage.getItem('riplet-draft-side') !== 'no'; } catch { /* Storage may be off. */ }
+if (url.get('slim')) S.side = false;
+if (url.get('open')) S.open = +url.get('open');
+
+// Base parts as small templates
+const btn = (d, t, { icon, kind = '', size = 17, only } = {}) => `<button class="btn ${kind} ${only ? 'icon' : ''}" ${d ? `data-do="${d}"` : ''} ${only ? `aria-label="${t}" data-tip="${t}"` : ''}>${icon ? ic(icon, size) : ''}${only ? '' : t}</button>`;
+const nav = (d, i, t, on) => `<button class="nav" data-do="${d}" ${on ? 'aria-current="page"' : ''} data-side="${t}">${ic(i)}<span>${t}</span></button>`;
+const pick = (id) => `<button class="btn pick" data-pick="${id}" aria-haspopup="menu">${S[id]}${ic('chev', 16)}</button>`;
+const setting = (t, s, c) => `<div class="tile setting"><div>${t}${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
+const entry = (e) => `<div class="tile row fade ${S.open === e.id ? 'open' : ''}" data-key="e${e.id}" data-item="${e.id}"><div class="line"><button class="go" data-do="open:${e.id}" aria-expanded="${S.open === e.id}"><time>${e.time}</time><p>${esc(e.text)}</p></button>${btn('play:' + e.id, S.playing === e.id ? 'Pause' : 'Play', { icon: S.playing === e.id ? 'pause' : 'play', only: 1 })}${btn('copy:' + e.id, 'Copy', { icon: S.copied === e.id ? 'check' : 'copy', only: 1 })}</div>
+ <div class="more"><div><p>${esc(S.raw && S.open === e.id ? e.raw : e.text)}</p><div class="do">${btn('raw', S.raw ? 'Clean text' : 'Raw text')}${btn('redo', 'Reprocess')}</div></div></div></div>`;
+const days = (l) => groups(l).map(([d, x]) => `<section data-key="${d}"><h2>${d}</h2><div class="rows">${x.map(entry).join('')}</div></section>`).join('');
+const recorder = () => `<section class="tile rec">${btn('rec', S.mode === 'rec' ? 'Stop' : 'Start dictation', { icon: S.mode === 'rec' ? 'stop' : 'mic', size: 26, kind: 'main mic', only: 1 }).replace(' icon"', '"')}
+ <div class="say fade" data-key="${S.mode}"><strong>${{ idle: 'Ready', rec: 'Listening', work: 'Cleaning up your words' }[S.mode]}</strong><span>${{ idle: `Press <kbd>${S.key}</kbd> in any app`, rec: 'Press again to finish', work: 'One moment' }[S.mode]}</span></div>
+ ${S.mode === 'idle' ? `<div class="nums fade" data-key="n"><div><b>${count(today())}</b><span>words today</span></div><div><b>${today().length}</b><span>dictations today</span></div><div><b>${count(S.entries)}</b><span>words this week</span></div></div>` : `<div class="rec fade" style="padding:0" data-key="w${S.mode}">${S.mode === 'rec' ? wave() : ''}${btn('cancel', 'Cancel')}</div>`}</section>`;
+const parts = { recording: ['Recording', 'mic'], models: ['Models', 'chip'], look: ['Look', 'sun'] };
+const settings = {
+  recording: () => setting('Speech language', '', pick('lang')) + setting('Shortcut', 'Works in every app', pick('key')) + setting('Microphone', '', pick('dev')),
+  models: () => S.models.map((m) => setting(m.name, `${m.kind}, ${m.size}`, m.state === 'use' ? `<span class="btn icon" style="width:auto">${ic('check', 16)}In use</span>` : btn('get:' + m.id, m.state === 'load' ? 'Downloading' : 'Download', { icon: 'down', size: 16 }))).join(''),
+  look: () => setting('Theme', '', `<div class="seg">${['light', 'dark'].map((t) => `<button data-do="theme:${t}" aria-pressed="${S.theme === t}">${t === 'light' ? 'Light' : 'Dark'}</button>`).join('')}</div>`),
+};
+const pages = {
+  home: () => `<h1>Home</h1>${recorder()}${days(today())}`,
+  history: () => `<h1>History</h1><div class="find">${ic('search')}<input class="field" id="q" aria-label="Search" placeholder="Search" value="${esc(S.query)}"></div>${days(found()) || '<p class="empty fade">Nothing found</p>'}`,
+  words: () => `<h1>Dictionary</h1><form><input class="field" name="a" id="wa" aria-label="When you say" placeholder="When you say" required><input class="field" name="b" id="wb" aria-label="Write instead" placeholder="Write instead" required><button class="btn main">Add</button></form><div class="rows">${S.words.map((w) => `<div class="tile row fade" data-key="w${w.id}" data-item="${w.id}"><div class="line"><span class="dim">${esc(w.a)}</span>${ic('arrow', 15)}<p><b style="font-weight:600">${esc(w.b)}</b></p>${btn('ask:' + w.id, 'Delete', { icon: 'trash', only: 1 })}</div></div>`).join('')}</div>`,
+  settings: () => `<h1>Settings</h1><div class="split"><nav aria-label="Settings">${Object.entries(parts).map(([k, [t, i]]) => nav('section:' + k, i, t, S.section === k)).join('')}</nav><div class="rows fade" data-key="${S.section}">${settings[S.section]()}</div></div>`,
+};
+const view = () => `<header class="bar"><img src="../public/icon.svg" width="20" height="20" alt="">Riplet${btn('side', S.side ? 'Close sidebar' : 'Open sidebar', { icon: 'side', only: 1 })}<div class="end"><button aria-label="Minimize">${ic('min', 15)}</button><button aria-label="Maximize">${ic('max', 15)}</button><button aria-label="Close">${ic('x', 15)}</button></div></header>
+ <div class="body ${S.side ? '' : 'slim'}"><aside>${nav('page:home', 'mic', 'Home', S.page === 'home')}${nav('page:history', 'clock', 'History', S.page === 'history')}${nav('page:words', 'book', 'Dictionary', S.page === 'words')}<span class="gap"></span>${nav('page:settings', 'gear', 'Settings', S.page === 'settings')}</aside>
+ <main><div class="scroll" id="page"><div class="page rise" data-key="${S.page}">${pages[S.page]()}</div></div></main></div>`;
+
+// Change only what is different, so everything can fade and slide.
+function patch(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName || a.dataset?.key !== b.dataset?.key) { a.replaceWith(b); return; }
+  if (a.nodeType === 3) { if (a.data !== b.data) a.data = b.data; return; }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value && !(name === 'style' && a.id === 'page')) a.setAttribute(name, value);
+  const x = [...a.childNodes], y = [...b.childNodes];
+  y.forEach((n, i) => { if (x[i]) patch(x[i], n); else a.append(n); });
+  x.slice(y.length).forEach((n) => n.remove());
+}
+draw = () => {
+  document.documentElement.dataset.theme = S.theme; document.documentElement.style.colorScheme = S.theme;
+  const next = $('app').cloneNode(false); next.innerHTML = view(); patch($('app'), next); edges();
+};
+const edges = () => { const p = $('page'); p.style.setProperty('--t', Math.min(32, p.scrollTop) + 'px'); p.style.setProperty('--b', Math.min(32, Math.max(0, p.scrollHeight - p.clientHeight - p.scrollTop)) + 'px'); };
+document.addEventListener('scroll', () => { edges(); hide(); }, true); addEventListener('resize', edges); document.addEventListener('transitionend', edges);
+
+let said; const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(said); said = setTimeout(() => $('toast').classList.remove('on'), 1600); };
+const copy = act.copy, del = act.del, side = act.side;
+act.open = (v) => { S.open = S.open === +v ? 0 : +v; S.raw = false; };
+act.copy = (v) => { copy(v); toast('Copied'); };
+act.side = () => { side(); try { localStorage.setItem('riplet-draft-side', S.side ? 'yes' : 'no'); } catch { /* Storage may be off. */ } };
+let doomed, back;
+act.ask = (v) => { doomed = v; back = document.activeElement; $('ask').classList.add('on'); setTimeout(() => $('keep').focus(), 30); };
+const close = () => { $('ask').classList.remove('on'); back?.focus?.(); };
+$('keep').onclick = close; $('ask').onclick = (e) => { if (e.target === $('ask')) close(); };
+$('kill').onclick = () => { close(); document.querySelector(`[data-item="${doomed}"]`)?.classList.add('gone'); setTimeout(() => { del(doomed); draw(); toast('Deleted'); }, 240); };
+
+// One menu for right click, long press and drop-downs
+const hide = () => $('menu').classList.remove('on');
+function menu(items, x, y) {
+  const m = $('menu'); m.replaceChildren(...items.map(([t, icon, run, bad]) => { const b = document.createElement('button'); b.setAttribute('role', 'menuitem'); b.className = bad ? 'bad' : ''; b.innerHTML = (icon ? ic(icon, 16) : '<i></i>') + esc(t); b.onclick = () => { hide(); run(); draw(); }; return b; }));
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + 'px'; m.classList.add('on'); setTimeout(() => m.firstChild.focus(), 30);
+}
+function itemMenu(el, x, y) {
+  const id = +el.dataset.item, word = S.words.find((w) => w.id === id), trash = ['Delete', 'trash', () => act.ask(id), true];
+  menu(word ? [['Copy', 'copy', () => { navigator.clipboard?.writeText(word.b).catch(() => {}); toast('Copied'); }], trash]
+    : [[S.open === id ? 'Close' : 'Open', 'chev', () => act.open(id)], [S.playing === id ? 'Pause' : 'Play', S.playing === id ? 'pause' : 'play', () => act.play(id)], ['Copy', 'copy', () => act.copy(id)], ['Reprocess', 'redo', () => act.redo()], trash], x, y);
+}
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('input')) return; e.preventDefault(); const el = e.target.closest('[data-item]'); if (el) itemMenu(el, e.clientX, e.clientY); });
+let press, held; document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#menu')) hide();
+  const el = e.target.closest('[data-item]'); held = false;
+  if (el && e.pointerType === 'touch') press = setTimeout(() => { held = true; navigator.vibrate?.(10); itemMenu(el, e.clientX, e.clientY); }, 450);
+});
+for (const n of ['pointerup', 'pointermove', 'pointercancel']) document.addEventListener(n, () => clearTimeout(press));
+document.addEventListener('click', (e) => { if (held) { e.stopPropagation(); e.preventDefault(); held = false; } }, true);
+const options = { lang: ['Auto detect', 'German', 'English'], key: ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'], dev: ['System default', 'Headset'] };
+document.addEventListener('click', (e) => { const p = e.target.closest('[data-pick]'); if (!p) return; const id = p.dataset.pick, r = p.getBoundingClientRect(); menu(options[id].map((o) => [o, S[id] === o && 'check', () => { S[id] = o; }]), r.left, r.bottom + 4); });
+document.addEventListener('submit', (e) => e.target.reset());
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'b') { e.preventDefault(); act.side(); draw(); }
+  if (e.key === 'Escape') { hide(); if ($('ask').classList.contains('on')) close(); }
+  if ($('ask').classList.contains('on') && e.key === 'Tab') { e.preventDefault(); (document.activeElement === $('keep') ? $('kill') : $('keep')).focus(); }
+  if ($('menu').classList.contains('on') && /Arrow(Up|Down)/.test(e.key)) { e.preventDefault(); const l = [...$('menu').children], i = l.indexOf(document.activeElement); l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); }
+});
+document.addEventListener('pointerover', (e) => {
+  const el = e.target.closest('[data-tip],aside [data-side]'), text = el && (el.dataset.tip || (!S.side && el.dataset.side)), t = $('tip');
+  if (!text) { t.classList.remove('on'); return; }
+  const r = el.getBoundingClientRect(), inSide = el.closest('aside'); t.textContent = text;
+  t.style.left = (inSide ? r.right + 8 : Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, r.left + r.width / 2 - t.offsetWidth / 2))) + 'px'; t.style.top = (inSide ? r.top + 4 : r.bottom + 6) + 'px'; t.classList.add('on');
+});
+draw();
+if (url.get('menu')) { const el = document.querySelector('[data-item="2"]'), r = el.getBoundingClientRect(); itemMenu(el, r.left + 260, r.top + 30); }
+</script></html>
