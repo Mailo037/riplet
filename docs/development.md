@@ -26,6 +26,8 @@ The Windows helper locates the compiler and SDK. Follow [first-time setup](getti
 
 Run the debug executable with `--diagnostics` to inspect the local setup without opening a window. Check changed pages in light and dark themes at 760 × 560. Verify microphone capture, both models, and insertion into Notepad on a Windows machine. Automated tests do not cover the full dictation flow.
 
+Pull requests build the frontend and run the Rust tests on a [GitHub Windows runner](../.github/workflows/test.yml).
+
 For the optional streaming and cleanup test, set `RIPLET_TEST_AUDIO` to a German WAV containing the words “Anna” and “Donnerstag”. Install the recommended models first. In a configured MSVC shell run `cargo test --manifest-path src-tauri/Cargo.toml --lib german_dictation_with_real_engines -- --ignored --nocapture`. Set `RIPLET_TEST_LIVE=1` to feed the WAV in real time and measure the delay between the last frame and the corrected text. The test prints both transcripts, so use a non-sensitive sample.
 
 To compare a cold and a preloaded text engine, set `RIPLET_TEST_LLAMA` to a `llama-server` path and `RIPLET_TEST_TEXT_MODEL` to a GGUF file. Then run `cargo test --manifest-path src-tauri/Cargo.toml --lib preloaded_text -- --ignored --nocapture`.
