@@ -24,6 +24,3 @@ dialog.review-dialog {
 .file-progress .button { height: 28px; padding-inline: var(--s3); font-size: var(--small); }
 .transcribe-options { display: grid; gap: var(--s2); font-size: var(--body); color: var(--ink-2); }
 .transcribe-options .select { width: 144px; }
-.pill .pill-pause { margin-left: var(--s2); }
-.pill.paused .pill-record i { animation: none; }
-.pill.paused .pill-wave { opacity: .45; }

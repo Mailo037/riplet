@@ -201,7 +201,8 @@ impl DictationManager {
         let manager = self.clone();
         let app = app.clone();
         std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(130));
+            // Short enough that the sound wave follows the voice.
+            std::thread::sleep(Duration::from_millis(50));
             if manager.generation.load(Ordering::Acquire) != generation {
                 break;
             }

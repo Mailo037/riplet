@@ -6,7 +6,7 @@
 - `src/ipc.ts` is the only place that talks to Rust. `src/hooks.ts` holds shared state.
 - Three windows share one page: main, `#/overlay`, `#/scratchpad`.
 - The small bar must use `toggleDictationHere`, so the text goes into the app in front.
-- The pill grows inside a window of fixed size. `set_overlay_area` tells Windows which part takes clicks. Sizes live in `src/Overlay.tsx` and `PILL_WINDOW` in `lib.rs`.
+- The pill grows inside a window of fixed size. `set_overlay_area` tells Windows which part takes clicks. Sizes live in `src/Overlay.tsx` and `PILL_WINDOW` in `lib.rs`. Shrink that area only after the movement ends, or Windows cuts the pill off.
 - Save settings through `useSettings().save`. It reads the stored settings first, so a finished download is not lost.
 - Checks: `npm run build`, `npm run test:native`. Look at every changed page in light and dark, and at 760 x 560.
 - When changing lists or menus, check expanded raw dictations and long microphone names at the minimum window size.

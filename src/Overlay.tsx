@@ -1,29 +1,87 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useDictation, useOverlaySettings, useSettings, useSoundLevels } from './hooks';
+import { useDictation, useOverlaySettings, useSettings } from './hooks';
 import { api, desktopAvailable, errorMessage, type Snapshot } from './ipc';
 import { phaseDetails } from './phase';
 import { Icon } from './ui/Icon';
 import { loudness } from './ui/base';
 
 const REST = { width: 64, height: 24 };
-const REST_HOVER = { width: 132, height: 36 };
+const REST_HOVER = { width: 104, height: 36 };
 const REST_COMPACT = { width: 48, height: 14 };
-const REST_HOVER_COMPACT = { width: 120, height: 26 };
-const NORMAL = { row: 44, minWidth: 284, textWidth: 364, side: 20, top: 14, lines: 4, dots: 13 };
-const COMPACT = { row: 36, minWidth: 164, textWidth: 260, side: 12, top: 8, lines: 2, dots: 7 };
+const REST_HOVER_COMPACT = { width: 92, height: 28 };
+const TRANSLATE_WIDTH = 32;
+// The text has two widths only, so the lines stay still while you speak.
+const NORMAL = { row: 44, minWidth: 284, textWidth: 364, side: 20, top: 14, lines: 4, bars: 19, noteWidth: 284, done: { width: 88, height: 36 } };
+const COMPACT = { row: 36, minWidth: 172, textWidth: 260, side: 12, top: 8, lines: 2, bars: 9, noteWidth: 196, done: { width: 84, height: 28 } };
+// The same size as `PILL_WINDOW` in `lib.rs`.
+const WINDOW = { width: 440, height: 190 };
 const LINE = 23;
-const GROW_MS = 340;
+const PROBLEM = { textWidth: 296, padding: 21 };
+const GROW_MS = 280;
 const VOICE_THRESHOLD = 0.18;
+const WAVE_HEIGHT = 24;
+const DOT = 3;
 
-// Silence stays flat. New sound enters on the right.
-function SoundWave({ recording, dots }: { recording: boolean; dots: number }) {
-  const levels = useSoundLevels(recording, dots);
-  const speaking = recording && levels.some((level) => loudness(level) > VOICE_THRESHOLD);
-  return <span className={`pill-wave ${speaking ? 'speaking' : ''}`} aria-hidden="true">{levels.map((level, index) => {
-    const signal = loudness(level);
-    const height = 4 + (signal > VOICE_THRESHOLD ? signal * 18 : 0);
-    return <i key={index} style={{ height, animationDelay: `${index * -70}ms` }} />;
-  })}</span>;
+// Your voice starts in the middle and runs outwards. Silence stays flat.
+// Drawn frame by frame outside React, and only while something moves.
+function VoiceWave({ live, bars }: { live: boolean; bars: number }) {
+  const wave = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const items = Array.from(wave.current?.children ?? []) as HTMLElement[];
+    const middle = (bars - 1) / 2;
+    const trail: number[] = Array(Math.ceil(middle) + 1).fill(0);
+    let target = 0;
+    let frame = 0;
+    let last = 0;
+    const draw = (now: number) => {
+      // Steps of time, not of frames, so it looks the same on every display.
+      const steps = Math.min(4, (now - last) / 16.7);
+      last = now;
+      trail[0] += (target - trail[0]) * (1 - (target > trail[0] ? 0.55 : 0.84) ** steps);
+      for (let i = 1; i < trail.length; i++) trail[i] += (trail[i - 1] - trail[i]) * (1 - 0.5 ** steps);
+      items.forEach((item, index) => {
+        const distance = Math.abs(index - middle);
+        // A fixed unevenness, or the bars look like one solid shape.
+        const own = 0.72 + 0.28 * Math.cos(distance * 2.4);
+        const size = trail[Math.round(distance)] * own * (1 - 0.6 * (distance / (middle + 1)) ** 2);
+        // Clipping needs no layout and keeps the ends round.
+        item.style.clipPath = `inset(${(WAVE_HEIGHT - DOT) * (1 - size) / 2}px 0 round ${DOT / 2}px)`;
+      });
+      frame = target > 0 || trail.some((size) => size > 0.004) ? requestAnimationFrame(draw) : 0;
+    };
+    const wake = () => {
+      if (frame) return;
+      last = performance.now();
+      frame = requestAnimationFrame(draw);
+    };
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    if (live && desktopAvailable) {
+      api.onMicrophoneLevel((level) => {
+        if (!active || document.hidden) return;
+        const signal = loudness(level);
+        target = signal > VOICE_THRESHOLD ? ((signal - VOICE_THRESHOLD) / (1 - VOICE_THRESHOLD)) ** 0.7 : 0;
+        if (target > 0) wake();
+      }).then((stop) => {
+        if (active) unlisten = stop;
+        else stop();
+      }).catch(() => { /* Dictation still works without the meter. */ });
+    }
+    return () => {
+      active = false;
+      unlisten?.();
+      cancelAnimationFrame(frame);
+      items.forEach((item) => { item.style.clipPath = ''; });
+    };
+  }, [live, bars]);
+  return <span ref={wave} className="pill-wave" aria-hidden="true">{Array.from({ length: bars }, (_, index) => <i key={index} />)}</span>;
+}
+
+// Keeps the end of a long dictation. Each word keeps its number, so only new words fade in.
+function lastWords(text: string) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const first = Math.max(0, words.length - 120);
+  return words.slice(first).map((word, index) => ({ word, id: first + index }));
 }
 
 function ElapsedTime({ paused }: { paused: boolean }) {
@@ -63,6 +121,7 @@ export function Overlay() {
   const paused = recording && !!snapshot?.paused;
   const working = mode === 'processing';
   const active = recording || working;
+  const starting = snapshot?.phase === 'starting';
 
   const problem = failed || error || snapshot?.error || null;
   const canRetry = !!problem && (!snapshot?.mode || snapshot.mode === 'dictate');
@@ -72,14 +131,16 @@ export function Overlay() {
   useEffect(() => {
     if (active) { setFailed(null); return; }
     if (!lingering) return;
-    const timer = window.setTimeout(() => { setHidden(snapshot); setFailed(null); }, problem ? 4000 : 1000);
+    const timer = window.setTimeout(() => { setHidden(snapshot); setFailed(null); }, problem ? 4000 : 900);
     return () => window.clearTimeout(timer);
   }, [active, lingering, snapshot, problem]);
 
   const open = active || lingering;
-  const text = !open ? '' : !active && problem ? problem : paused ? 'Paused'
-    : working && (snapshot?.mode === 'import' || snapshot?.mode === 'retry') ? label
-    : !preview ? '' : (snapshot?.final_text || snapshot?.raw_transcript || '').slice(-1200);
+  const failure = open && !active ? problem : null;
+  const done = open && !active && !failure;
+  // The words stay while you pause and while they are cleaned up. Once typed, only a short "Done" is left.
+  const text = failure ?? (active && preview ? snapshot?.final_text || snapshot?.raw_transcript || '' : '');
+  const note = paused ? 'Paused' : working && !starting ? label : done ? 'Done' : '';
   useLayoutEffect(() => {
     const element = measure.current;
     if (!element) return;
@@ -94,37 +155,38 @@ export function Overlay() {
     return () => observer.disconnect();
   }, []);
 
-  const shown = text ? Math.min(box.height, LINE * (problem ? NORMAL.lines : layout.lines)) : 0;
-  const size = open
-    ? { width: Math.max(layout.minWidth, text ? box.width + layout.side * 2 : 0), height: layout.row + (shown ? shown + layout.top : 0) }
-    : compact ? (hover ? REST_HOVER_COMPACT : REST_COMPACT) : (hover ? REST_HOVER : REST);
+  const side = failure ? (canRetry ? 44 : NORMAL.side) : layout.side;
+  const textWidth = failure ? PROBLEM.textWidth : layout.textWidth;
+  const shown = text ? Math.min(box.height, LINE * (failure ? NORMAL.lines : layout.lines)) : 0;
+  const wide = !!text && box.width + layout.side * 2 > layout.minWidth;
+  const rest = compact ? (hover ? REST_HOVER_COMPACT : REST_COMPACT) : (hover ? REST_HOVER : REST);
+  const size = failure ? { width: Math.max(layout.minWidth, side + box.width + 44), height: Math.max(NORMAL.row, shown + PROBLEM.padding) }
+    : done ? layout.done
+    : open ? { width: wide ? layout.textWidth + layout.side * 2 : working && !starting ? layout.noteWidth : layout.minWidth, height: layout.row + (shown ? shown + layout.top : 0) }
+    : { width: rest.width + (hover && translation !== 'off' ? TRANSLATE_WIDTH : 0), height: rest.height };
 
   // Only the pill takes clicks; the rest of its window lets them through.
   const last = useRef({ width: 0, height: 0 });
   useEffect(() => {
     if (!desktopAvailable) return;
-    if (menuOpen) return;
     const tell = (width: number, height: number) => {
       if (width === last.current.width && height === last.current.height) return;
       last.current = { width, height };
       api.setOverlayArea(width, height).catch(() => { /* The pill still works. */ });
     };
-    // First make room for growing, then take away what is no longer needed.
+    if (menuOpen) { tell(WINDOW.width, WINDOW.height); return; }
+    // First make room for growing. Take away what is no longer needed only after the movement, or it is cut off.
     tell(Math.max(size.width, last.current.width), Math.max(size.height, last.current.height));
-    if (size.width === last.current.width && size.height === last.current.height) return;
     const timer = window.setTimeout(() => tell(size.width, size.height), GROW_MS + 60);
     return () => window.clearTimeout(timer);
   }, [size.width, size.height, menuOpen]);
 
   useEffect(() => {
-    if (!desktopAvailable) return;
-    api.setOverlayArea(menuOpen ? 440 : size.width, menuOpen ? 190 : size.height).catch(() => { /* The pill still works. */ });
     if (!menuOpen) return;
-    const close = () => setMenuOpen(false);
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuOpen(false); };
     window.addEventListener('keydown', escape);
-    return () => { window.removeEventListener('keydown', escape); };
-  }, [menuOpen, size.width, size.height]);
+    return () => window.removeEventListener('keydown', escape);
+  }, [menuOpen]);
 
   // The menu opens just above the pill, but never past the top of its window.
   useLayoutEffect(() => {
@@ -144,7 +206,7 @@ export function Overlay() {
     try { await api.translateDictationHere(); }
     catch (cause) { setFailed(errorMessage(cause)); }
   }
-  const copy = useMemo(() => <>{text.split(/\s+/).filter(Boolean).map((word, index) => <span key={index}>{word} </span>)}{preview && active && !paused && <i className="caret" />}</>, [text, preview, active, paused]);
+  const copy = useMemo(() => <>{lastWords(text).map(({ word, id }) => <span key={id}>{word} </span>)}{!failure && recording && !paused && <i className="caret" />}</>, [text, failure, recording, paused]);
 
   const finishMenuAction = (action: () => void) => { setMenuOpen(false); action(); };
   const cancelMenuClose = () => window.clearTimeout(menuCloseTimer.current);
@@ -160,24 +222,27 @@ export function Overlay() {
       <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { void api.minimizeWindow(); })}><Icon name="minimize" size={14} /><span>Minimize</span></button>
       <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { void api.closeWindow(); })}><Icon name="close" size={14} /><span>Close Riplet</span></button>
     </div>
-    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${paused ? 'paused' : ''}`} style={size} aria-label="Dictation"
+    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''}`} style={size} aria-label="Dictation"
       onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <div className="pill-rest" inert={open}>
         <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? 'Review dictation' : 'Start dictation'} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void toggle()}>
           <span className="pill-dots" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</span>
-          <span className="pill-speak"><Icon name={snapshot?.review ? 'text' : 'mic'} size={16} />{snapshot?.review ? 'Review' : 'Speak'}</span>
+          <span className={`pill-speak ${translation !== 'off' ? 'beside' : ''}`}><Icon name={snapshot?.review ? 'text' : 'mic'} size={16} />{snapshot?.review ? 'Review' : 'Speak'}</span>
         </button>
-        {translation !== 'off' && <button type="button" className="pill-rest-translate" aria-label={`Translate to ${translation === 'de' ? 'German' : 'English'}`} title={`Translate to ${translation === 'de' ? 'German' : 'English'}`} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void translate()}><Icon name="text" size={16} /></button>}
+        {translation !== 'off' && <button type="button" className="pill-rest-translate" aria-label={`Translate to ${translation === 'de' ? 'German' : 'English'}`} title={`Translate to ${translation === 'de' ? 'German' : 'English'}`} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void translate()}>{translation === 'de' ? 'De' : 'En'}</button>}
       </div>
-      <div className="pill-text" style={{ height: shown, top: layout.top, left: layout.side }} aria-hidden="true">
-        <p ref={measure} className={active || !problem ? 'live-words' : ''} style={{ maxWidth: problem ? NORMAL.textWidth : layout.textWidth, transform: `translateY(${shown - box.height}px)` }}>{copy}</p>
+      <div className={`pill-text ${box.height > shown ? 'more' : ''}`} style={{ height: shown, top: failure ? (size.height - shown) / 2 : layout.top, left: side }} aria-hidden="true">
+        <p ref={measure} className={failure ? '' : 'live-words'} style={{ maxWidth: textWidth, transform: `translateY(${shown - box.height}px)` }}>{copy}</p>
       </div>
-      <div className="pill-row" style={{ height: layout.row }} inert={!open}>
-        <button type="button" className={`pill-record ${active ? '' : 'symbol'}`} aria-label={recording ? 'Stop' : working ? 'Working' : canRetry ? 'Try again' : problem ? 'Error' : 'Done'} disabled={busy || working || (!active && !canRetry)} onClick={() => void toggle()}><i /><Icon name={!active && problem ? 'redo' : 'check'} size={16} /></button>
+      <div className="pill-row" style={{ height: failure || done ? size.height : layout.row }} inert={!open}>
+        {(!failure || canRetry) && <button type="button" className={`pill-record ${active ? '' : 'symbol'}`} aria-label={recording ? 'Stop' : failure ? 'Try again' : working ? 'Working' : 'Done'} disabled={busy || !(recording || failure)} onClick={() => void toggle()}><i /><Icon name={failure ? 'redo' : 'check'} size={16} /></button>}
         {recording && <button type="button" className="pill-close pill-pause" aria-label={paused ? 'Resume' : 'Pause'} disabled={busy} onClick={() => void pause()}><Icon name={paused ? 'play' : 'pause'} size={16} /></button>}
-        <SoundWave key={layout.dots} dots={layout.dots} recording={recording && !paused} />
+        <span className="pill-middle">
+          <VoiceWave key={layout.bars} bars={layout.bars} live={recording && !paused} />
+          <span key={note} className="pill-note" aria-hidden="true">{note}</span>
+        </span>
         {recording && !compact && <ElapsedTime paused={paused} />}
-        <button type="button" className="pill-close" aria-label={active ? 'Cancel' : 'Close'} disabled={(busy && active) || snapshot?.phase === 'inserting'} onClick={() => { if (active) void cancel(); else { setHidden(snapshot); setFailed(null); } }}><Icon name="close" size={14} /></button>
+        {!done && <button type="button" className="pill-close pill-dismiss" aria-label={active ? 'Cancel' : 'Close'} disabled={(busy && active) || snapshot?.phase === 'inserting'} onClick={() => { if (active) void cancel(); else { setHidden(snapshot); setFailed(null); } }}><Icon name="close" size={14} /></button>}
       </div>
       <span className="pill-status" role="status">{problem || (active || finished ? label : '')}</span>
     </section>
