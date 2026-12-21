@@ -109,11 +109,17 @@ export function LayersProvider({ children }: { children: ReactNode }) {
       const at = buttons.indexOf(document.activeElement as HTMLElement);
       const step = { ArrowDown: at + 1, ArrowUp: at - 1 + buttons.length, Home: 0, End: buttons.length - 1 }[event.key];
       if (step !== undefined) { event.preventDefault(); buttons[step % buttons.length]?.focus(); }
+      // In long menus, a letter jumps to the next entry that starts with it.
+      if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        const key = event.key.toLowerCase();
+        const next = [...buttons.slice(at + 1), ...buttons.slice(0, at + 1)].find((button) => button.dataset.label?.toLowerCase().startsWith(key));
+        if (next) { event.preventDefault(); next.focus(); }
+      }
       if (event.key === 'Escape' || event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); closeMenu(); }
     }}>
       <Scroll>{(() => {
         const hasIcons = menu.items.some((item) => item.icon || item.checked !== undefined);
-        return menu.items.map((item) => <button key={item.label} type="button" disabled={item.disabled} className={item.danger ? 'danger' : ''}
+        return menu.items.map((item) => <button key={item.label} type="button" data-label={item.label} disabled={item.disabled} className={item.danger ? 'danger' : ''}
           role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
           onClick={() => { closeMenu(); item.run(); }}>
           {hasIcons && <span className="menu-icon">{item.icon ? <Icon name={item.icon} size={16} /> : item.checked && <Icon name="check" size={16} />}</span>}

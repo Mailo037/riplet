@@ -202,7 +202,7 @@ impl DictationManager {
                     prompt::translate(chunk, &settings.translation)
                 }),
                 _ => model.refine_long(&raw, &self.cancelled, |chunk| {
-                    prompt::styled(chunk, &dict, &style)
+                    prompt::styled(chunk, &dict, &style, &settings.language)
                 }),
             })
         } else {
@@ -514,7 +514,7 @@ pub(super) async fn retranscribe(
     id: i64,
     language: String,
 ) -> Result<(), String> {
-    if !matches!(language.as_str(), "auto" | "de-DE" | "en-US") {
+    if !crate::languages::supported(&language) {
         return Err("Choose a supported language.".into());
     }
     let manager = state.inner().clone();

@@ -1,6 +1,7 @@
 mod audio;
 mod downloader;
 mod inference;
+mod languages;
 mod model_config;
 mod phase;
 mod process;
@@ -723,7 +724,7 @@ fn save_settings(
     state: tauri::State<'_, Arc<DictationManager>>,
     settings: Settings,
 ) -> Result<(), String> {
-    if !matches!(settings.language.as_str(), "auto" | "de-DE" | "en-US") {
+    if !languages::supported(&settings.language) {
         return Err("Choose a supported speech language.".into());
     }
     settings.preferences.validate()?;
@@ -1199,7 +1200,7 @@ async fn reprocess_history(
         let result = LlamaServer::start(&settings, &cancelled)?.refine_long(
             &record.raw_transcript,
             &cancelled,
-            |chunk| prompt::build_prompt(chunk, &entries),
+            |chunk| prompt::build_prompt(chunk, &entries, &record.language),
         )?;
         manager.storage.update_history(id, &result, "refined")?;
         let _ = app.emit("history-changed", ());
@@ -1492,7 +1493,7 @@ mod local_model_tests {
         let start = std::time::Instant::now();
         let cleaned = LlamaServer::start(&settings, &stop)
             .unwrap()
-            .refine(&prompt::build_prompt(&raw, &[]), &stop)
+            .refine(&prompt::build_prompt(&raw, &[], &settings.language), &stop)
             .unwrap();
         println!("Text {:?} {:?}", start.elapsed(), cleaned);
         println!("After stop overall {:?}", stopped.elapsed());

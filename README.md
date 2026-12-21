@@ -10,7 +10,7 @@ Put your cursor in an email, a chat, or a document. Hold **Ctrl+Win** while spea
 
 ## From speech to a finished message
 
-Speak English or German and follow the live transcript in a small bar above the taskbar on the screen with your mouse pointer.
+Speak one of 28 languages, such as English, German, Spanish or Polish, and follow the live transcript in a small bar above the taskbar on the screen with your mouse pointer.
 
 <p align="center">
   <img src="docs/overlay.png" width="404" alt="Live dictation showing the spoken words Hey Maya comma um can we move the design review to Thursday question mark">
