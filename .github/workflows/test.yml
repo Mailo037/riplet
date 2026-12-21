@@ -28,3 +28,13 @@ jobs:
       # The native build expects the finished frontend in dist.
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      # A fresh and a repeated setup with Windows PowerShell, as the app runs it.
+      - name: Install the engines
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP/riplet"
+          foreach ($try in 1..2) {
+            $time = Measure-Command { powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-runtimes.ps1 | Out-Host }
+            if ($LASTEXITCODE -ne 0) { throw 'Engine setup failed' }
+            "Setup $try took $($time.TotalSeconds) s"
+          }
+          Get-Content "$env:LOCALAPPDATA/app.riplet.desktop/runtimes/runtimes.json"

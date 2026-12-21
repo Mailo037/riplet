@@ -5,10 +5,10 @@ Download the x64 setup executable from the [latest release](https://github.com/M
 You’ll need a microphone and an internet connection for the initial downloads. If you’re starting from source, follow the [Windows build instructions](development.md) to launch Riplet.
 
 1. Open **Settings → Models** and click **Set up** next to **Recommended**. Riplet installs missing engines, checks existing files and selects both models together. If the pair already shows **In use**, skip this step.
-2. Expand **Engines** to check your hardware. Automatic setup tries Vulkan for speech on compatible GPUs with at least 4 GB of memory. On supported NVIDIA cards it also tries CUDA for text. Each engine can run on CPU. GPU support is in beta. If dictation stalls, select **Use CPU**. **Detect GPU** tries automatic setup again.
+2. Expand **Engines** to check your hardware. Automatic setup tries Vulkan for speech and text on compatible GPUs with at least 4 GB of memory. Each engine can run on CPU. A CUDA text engine from an earlier version stays in use. GPU support is in beta. If dictation stalls, select **Use CPU**. **Detect GPU** tries automatic setup again.
 3. Open **Settings → Recording**. Choose a microphone and click **Test**. Speak for three seconds. Riplet discards the test audio.
 
-The recommended models are Nemotron 3.5 ASR 0.6B (742 MB) and Qwen3.5 0.8B (533 MB). Allow about 1.27 GB for the models plus engine files. The NVIDIA setup downloads about 822 MB of engines and keeps the archives for reuse. Allow about 4 GB of free space in total.
+The recommended models are Nemotron 3.5 ASR 0.6B (742 MB) and Qwen3.5 0.8B (533 MB). Allow about 1.27 GB for the models plus engine files. The GPU setup downloads about 54 MB of engines and the CPU setup about 36 MB. Allow about 2 GB of free space in total.
 
 For a smaller setup choose **Engines → CPU only** before downloading models. Open **Model library** to choose individual models. You can install Nemotron by itself and enable **Settings → Writing → Fast mode** for speech-only dictation. For more complex edits or translation, try Qwen3.5 2B (1.28 GB). The 4B and 9B versions are also available. Select **Use** to switch to an installed model or enter compatible paths under **Own files**. Switching keeps your other files.
 

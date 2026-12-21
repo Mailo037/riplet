@@ -67,8 +67,13 @@ pub fn text_binary(settings: &Settings) -> std::path::PathBuf {
 
 pub fn status(settings: &Settings) -> RuntimeStatus {
     let text = text_binary(settings);
-    RuntimeStatus {
-        speech: engine(&settings.asr_binary, "speech"),
-        text: engine(&text.to_string_lossy(), "text"),
-    }
+    // Starting an engine for the first time can take seconds. Check both together.
+    std::thread::scope(|scope| {
+        let speech = scope.spawn(|| engine(&settings.asr_binary, "speech"));
+        let text = engine(&text.to_string_lossy(), "text");
+        RuntimeStatus {
+            speech: speech.join().expect("engine check panicked"),
+            text,
+        }
+    })
 }
