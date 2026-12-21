@@ -570,6 +570,48 @@ mod implementation {
         }
     }
 
+    pub fn window_handle(window: &tauri::WebviewWindow) -> Option<isize> {
+        window.hwnd().ok().map(|handle| handle.0 as isize)
+    }
+
+    pub fn cursor_position() -> Option<(i32, i32)> {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut point = POINT { x: 0, y: 0 };
+        (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y))
+    }
+
+    /// The button that clicks, also when Windows has the mouse buttons swapped.
+    pub fn primary_button_down() -> bool {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_RBUTTON};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+        unsafe {
+            let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+                VK_RBUTTON
+            } else {
+                VK_LBUTTON
+            };
+            GetAsyncKeyState(button as i32) < 0
+        }
+    }
+
+    pub fn move_window(window: isize, x: i32, y: i32) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+        };
+        unsafe {
+            SetWindowPos(
+                window as HWND,
+                std::ptr::null_mut(),
+                x,
+                y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+            );
+        }
+    }
+
     pub fn cursor_work_area() -> Option<(i32, i32, i32, i32)> {
         use windows_sys::Win32::Foundation::POINT;
         use windows_sys::Win32::Graphics::Gdi::{
@@ -1126,6 +1168,16 @@ mod implementation {
     pub fn cursor_work_area() -> Option<(i32, i32, i32, i32)> {
         None
     }
+    pub fn window_handle(_: &tauri::WebviewWindow) -> Option<isize> {
+        None
+    }
+    pub fn cursor_position() -> Option<(i32, i32)> {
+        None
+    }
+    pub fn primary_button_down() -> bool {
+        false
+    }
+    pub fn move_window(_: isize, _: i32, _: i32) {}
     pub fn insert(_: isize, _: &str, _: &str) -> Result<(), String> {
         Err("Text insertion is supported on Windows only.".into())
     }

@@ -364,6 +364,13 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
           <Setting title="Compact bar" detail="Use less space and hide the timer.">
             <Toggle label="Compact bar" on={activeSettings.compact_overlay} onChange={(on) => void save('compact_overlay', on)} />
           </Setting>
+          <Setting title="Bar position" detail="You can also hold the bar and drag it to an edge or corner.">
+            <Select label="Bar position" value={activeSettings.overlay_dock} onChange={(dock) => void save('overlay_dock', dock)} options={[
+              { value: 'bottom', label: 'Bottom' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' },
+              { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' },
+              { value: 'top', label: 'Top' }, { value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' },
+            ]} />
+          </Setting>
           <Setting title="Show the bar in full screen">
             <Toggle label="Show the bar in full screen" on={activeSettings.overlay_over_fullscreen} onChange={(on) => void save('overlay_over_fullscreen', on)} />
           </Setting>

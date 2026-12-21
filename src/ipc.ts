@@ -44,6 +44,9 @@ export interface DictionaryEntry {
   enabled: boolean;
 }
 
+// The edge or corner of the screen where the small bar rests.
+export type Dock = 'top-left' | 'top' | 'top-right' | 'left' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+
 export interface Settings {
   language: string;
   microphone: string | null;
@@ -54,6 +57,7 @@ export interface Settings {
   llama_binary: string;
   overlay_preview: boolean;
   compact_overlay: boolean;
+  overlay_dock: Dock;
   overlay_over_fullscreen: boolean;
   shortcut_mode: 'toggle' | 'hold' | 'hybrid';
   paste_method: 'direct' | 'clipboard';
@@ -141,6 +145,9 @@ export const api = {
   toggleDictationHere: () => invoke<void>('toggle_dictation_here'),
   translateDictationHere: () => invoke<void>('translate_dictation_here'),
   setOverlayArea: (width: number, height: number) => invoke<void>('set_overlay_area', { width, height }),
+  dragOverlay: (width: number, height: number) => invoke<Dock>('drag_overlay', { width, height }),
+  settleOverlay: () => invoke<void>('settle_overlay'),
+  onOverlayNear: (callback: (dock: Dock) => void) => listen<Dock>('overlay-near', ({ payload }) => callback(payload)),
   cancelDictation: () => invoke<void>('cancel_dictation'),
   copyText: (text: string) => invoke<void>('copy_text', { text }),
   homeHistory: () => invoke<HomeHistory>('home_history'),

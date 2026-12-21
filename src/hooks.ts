@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   api, desktopAvailable, errorMessage,
-  type ModelDownloadProgress, type ModelKind, type RuntimeStatus, type Settings, type Snapshot,
+  type Dock, type ModelDownloadProgress, type ModelKind, type RuntimeStatus, type Settings, type Snapshot,
 } from './ipc';
 
 // Only the visible meters need the frequent audio events.
@@ -84,7 +84,13 @@ export function useOverlaySettings() {
       void subscription.then((stop) => stop?.());
     };
   }, []);
-  return { preview: settings?.overlay_preview ?? false, compact: settings?.compact_overlay ?? false };
+  return {
+    preview: settings?.overlay_preview ?? false,
+    compact: settings?.compact_overlay ?? false,
+    dock: settings?.overlay_dock ?? 'bottom',
+    // The bar must be drawn at its new place before the saved settings come back.
+    setDock: (dock: Dock) => setSettings((old) => old && { ...old, overlay_dock: dock }),
+  };
 }
 
 export function useDictation() {

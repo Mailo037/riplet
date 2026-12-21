@@ -26,9 +26,10 @@ Shared values live in `src/tokens.css`. Use the 4, 8, 12, 16, 24 and 32 px spaci
 Build pages from these. If something is missing, add a prop, not a copy.
 
 ## Exceptions
-- The small bar above the taskbar is a real pill (22 px corners, round buttons). It is always dark, without an outline. A fill darker than most dark apps and a soft shadow make it visible. Live text is italic.
+- The small bar is a real pill (22 px corners, round buttons). It is always dark, without an outline. A fill darker than most dark apps and a soft shadow make it visible. Live text is italic.
   - **Shape**: it rests as five dots and grows with the spoken text up to 4 lines, with a small bounce. With text it has two widths only, so lines stay still. Older lines fade out at the top.
   - **Orange**: the stop button is filled only while the microphone is on. Starting, paused and working use the pale version.
   - **Wave**: the voice starts in the middle and runs outwards. While Riplet works, soft waves run out from the dot in the same way.
+  - **Place**: hold it and drag it to an edge or corner. It turns while you drag. At the left and right edge it stands upright: buttons in a column at the edge, text beside it, step names turned. Problems stay level.
   - **Words**: say the step in the middle ("Paused", "Cleaning up"). The transcript stays, but dimmed. After typing, only a small check and "Done" are left. A problem shows its text first, then retry and close on the right.
 - The app icon has a soft fade. Feature photos fade behind text for contrast. Show at most one photo per page and hide it while editing the dictionary.
