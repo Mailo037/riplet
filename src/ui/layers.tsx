@@ -74,6 +74,8 @@ export function LayersProvider({ children }: { children: ReactNode }) {
       x = anchor.right - element.offsetWidth;
       y = flip ? anchor.top - element.offsetHeight - 4 : anchor.bottom + 4;
     }
+    // Grows out of the place it was opened from.
+    element.style.transformOrigin = 'bottom' in anchor ? `right ${y < anchor.y ? 'bottom' : 'top'}` : 'left top';
     element.style.left = `${Math.max(8, Math.min(x, innerWidth - element.offsetWidth - 8))}px`;
     element.style.top = `${Math.max(8, Math.min(y, innerHeight - element.offsetHeight - 8))}px`;
     (element.querySelector<HTMLElement>('[aria-checked=true]') ?? element.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();

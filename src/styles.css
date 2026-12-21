@@ -173,17 +173,15 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .section-heading h2 { margin: 0; color: var(--ink); font-size: var(--heading); }
 .recent-card section:first-of-type > h2 { margin-top: var(--s1); }
 .recent-card .section-heading { margin-bottom: var(--s2); }
-.recent-card .section-heading .button { background: var(--tile); font-size: var(--small); }
-.recent-card .section-heading .button:hover { background: var(--lift); }
 .word-count { margin-top: 0; }
 
 .dictionary-form { margin-bottom: var(--s4); padding: var(--s3); border-radius: var(--radius); background: var(--tile); }
 .dictionary-form .field { background: var(--surface); }
 /* Inset separators keep whole groups together without framing each row. */
-:is(.recent-card, .dictionary-list) .row-slot { padding-bottom: 0; position: relative; }
-:is(.recent-card, .dictionary-list) .row-slot:not(:first-of-type) .row { border-top-left-radius: 0; border-top-right-radius: 0; }
-:is(.recent-card, .dictionary-list) .row-slot:not(:last-child) .row { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-:is(.recent-card, .dictionary-list) .row-slot + .row-slot::before,
+:is(.entry-day, .dictionary-list) .row-slot { padding-bottom: 0; position: relative; }
+:is(.entry-day, .dictionary-list) .row-slot:not(:first-of-type) .row { border-top-left-radius: 0; border-top-right-radius: 0; }
+:is(.entry-day, .dictionary-list) .row-slot:not(:last-child) .row { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+:is(.entry-day, .dictionary-list) .row-slot + .row-slot::before,
 .settings-panel .stack > * + *::before {
   content: '';
   position: absolute;
@@ -283,14 +281,16 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 /* The pill above the taskbar. Its window is see-through and bigger than the pill. */
 [data-view='overlay'], [data-view='overlay'] body, [data-view='overlay'] #root { background: transparent; }
 .overlay { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding-bottom: var(--s2); user-select: none; cursor: default; }
-.overlay-context-menu { position: fixed; z-index: 60; top: 12px; left: 50%; width: min(250px, calc(100vw - 16px)); padding: var(--s1); border-radius: var(--radius); background: var(--lift); box-shadow: 0 8px 24px var(--shade); opacity: 0; visibility: hidden; transform: translateX(-50%) scale(.97); transition: opacity var(--quick), transform var(--quick) var(--ease), visibility var(--quick); }
+.overlay-context-menu { position: fixed; z-index: 60; bottom: 40px; left: 50%; transform-origin: bottom center; width: max-content; min-width: 156px; max-width: calc(100vw - 16px); padding: 4px; font-size: 13px; border-radius: var(--radius); background: var(--lift); box-shadow: 0 8px 24px var(--shade); opacity: 0; visibility: hidden; transform: translateX(-50%) scale(.97); transition: opacity var(--quick), transform var(--quick) var(--ease), visibility var(--quick); }
 .overlay-context-menu.on { opacity: 1; visibility: visible; transform: translateX(-50%); }
-.overlay-context-menu button { width: 100%; min-height: 40px; display: flex; align-items: center; gap: var(--s2); padding: 6px var(--s3); border-radius: var(--radius-in); text-align: left; transition: background var(--quick); }
+.overlay-context-menu button { width: 100%; min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 8px; white-space: nowrap; border-radius: var(--radius-in); text-align: left; transition: background var(--quick); }
 .overlay-context-menu button:hover, .overlay-context-menu button:focus { background: var(--surface); outline: 0; }
 .overlay-context-menu button:disabled { opacity: .5; }
 .overlay-context-menu svg { color: var(--ink-2); }
-.overlay-context-menu .danger { margin-top: var(--s1); color: var(--danger); }
+.overlay-context-menu .danger { margin-top: 2px; color: var(--danger); }
 .overlay-context-menu .danger svg { color: var(--danger); }
+.overlay-menu-check { width: 14px; margin-left: auto; padding-left: var(--s2); box-sizing: content-box; }
+.overlay-context-menu .overlay-menu-check svg { color: var(--accent); }
 /* The thin line keeps the dark pill visible on dark apps. */
 .pill { --grow: 340ms cubic-bezier(.2, 1.15, .35, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; -webkit-mask-image: -webkit-radial-gradient(white, black); background: var(--tile); box-shadow: inset 0 0 0 1px var(--lift); transition: width var(--grow), height var(--grow), background var(--quick); }
 .pill-rest, .pill-row { transition: opacity var(--quick) ease-out; }

@@ -256,7 +256,7 @@ export function EntryList({ entries, allowTranscription, learnCorrections, onCha
     const last = days[days.length - 1];
     if (last?.label === label) last.items.push(entry); else days.push({ label, items: [entry] });
   }
-  return <>{days.map((day) => <section key={day.label} aria-label={day.label}>
+  return <>{days.map((day) => <section key={day.label} className="entry-day" aria-label={day.label}>
     <h2>{day.label}</h2>
     {day.items.map((entry) => <EntryRow key={entry.id} entry={entry} open={openId === entry.id}
       playing={playback.playing === entry.id} loading={playback.loading === entry.id} working={working === entry.id} cleanupBusy={working !== null}

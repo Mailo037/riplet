@@ -40,7 +40,6 @@
 }
 
 .settings-panel .stack > .setting {
-  min-height: 56px;
   padding-block: var(--s3);
 }
 
@@ -84,8 +83,6 @@
 
 .model-heading h2 {
   margin: 0;
-  font-size: var(--heading);
-  color: var(--ink);
 }
 
 .model-heading .button {
@@ -149,9 +146,6 @@
   margin: var(--s4) 0 var(--s2);
 }
 
-.setting-warning {
-  color: var(--danger);
-}
 
 .microphone-controls {
   display: flex;

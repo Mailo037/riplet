@@ -63,7 +63,7 @@ export function HomePage({ dictation, store, showCards, onHideCards, onOpen }: {
     {displayRecent.entries.length ? <section className="recent-card">
       <div className="section-heading">
         <h2>Recent dictations</h2>
-        <Button onClick={() => onOpen('history')}>View all</Button>
+        <button type="button" className="models-link" onClick={() => onOpen('history')}>View all<Icon name="arrow" size={16} /></button>
       </div>
       <RecentEntries learnCorrections={store.settings?.learn_corrections ?? !desktopAvailable} allowTranscription={!blocked && settled} entries={displayRecent.entries} onChange={load} onError={setError} onRemove={load} />
     </section> : <Empty title="No dictations yet">What you say shows up here.</Empty>}

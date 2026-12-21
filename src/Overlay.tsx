@@ -50,6 +50,7 @@ export function Overlay() {
   const [hover, setHover] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuCloseTimer = useRef(0);
+  const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const suppressNativeMenu = (event: MouseEvent) => event.preventDefault();
     document.addEventListener('contextmenu', suppressNativeMenu, true);
@@ -125,6 +126,13 @@ export function Overlay() {
     return () => { window.removeEventListener('keydown', escape); };
   }, [menuOpen, size.width, size.height]);
 
+  // The menu opens just above the pill, but never past the top of its window.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu || !menuOpen) return;
+    menu.style.bottom = `${Math.max(8, Math.min(size.height + 16, window.innerHeight - menu.offsetHeight - 8))}px`;
+  }, [menuOpen, size.height]);
+
   // Keeps the app in front as the place where the text goes.
   async function toggle() {
     setFailed(null);
@@ -145,12 +153,12 @@ export function Overlay() {
     menuCloseTimer.current = window.setTimeout(() => setMenuOpen(false), 250);
   };
   return <main className="overlay" onContextMenuCapture={(event) => { event.preventDefault(); event.stopPropagation(); cancelMenuClose(); setMenuOpen(true); }}>
-    <div className={`overlay-context-menu ${menuOpen ? 'on' : ''}`} role="menu" onPointerDown={(event) => event.stopPropagation()} onPointerEnter={cancelMenuClose} onPointerLeave={scheduleMenuClose}>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void toggle())}><Icon name={recording ? 'stop' : 'mic'} size={16} /><span>{recording ? 'Stop dictation' : 'Start dictation'}</span></button>
-      {translation !== 'off' && <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void translate())}><Icon name="text" size={16} /><span>Translate to {translation === 'de' ? 'German' : 'English'}</span></button>}
-      <button type="button" role="menuitemradio" aria-checked={compact} onClick={() => finishMenuAction(() => { void settings.save('compact_overlay', !compact); })}><Icon name="sidebar" size={16} /><span>Compact overlay</span></button>
-      <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { void api.minimizeWindow(); })}><Icon name="minimize" size={16} /><span>Minimize</span></button>
-      <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { void api.closeWindow(); })}><Icon name="close" size={16} /><span>Close Riplet</span></button>
+    <div ref={menuRef} className={`overlay-context-menu ${menuOpen ? 'on' : ''}`} role="menu" onPointerDown={(event) => event.stopPropagation()} onPointerEnter={cancelMenuClose} onPointerLeave={scheduleMenuClose}>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void toggle())}><Icon name={recording ? 'stop' : 'mic'} size={14} /><span>{recording ? 'Stop dictation' : 'Start dictation'}</span></button>
+      {translation !== 'off' && <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void translate())}><Icon name="text" size={14} /><span>Translate to {translation === 'de' ? 'German' : 'English'}</span></button>}
+      <button type="button" role="menuitemradio" aria-checked={compact} onClick={() => finishMenuAction(() => { void settings.save('compact_overlay', !compact); })}><Icon name="sidebar" size={14} /><span>Compact bar</span><span className="overlay-menu-check">{compact && <Icon name="check" size={14} />}</span></button>
+      <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { void api.minimizeWindow(); })}><Icon name="minimize" size={14} /><span>Minimize</span></button>
+      <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { void api.closeWindow(); })}><Icon name="close" size={14} /><span>Close Riplet</span></button>
     </div>
     <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${paused ? 'paused' : ''}`} style={size} aria-label="Dictation"
       onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>

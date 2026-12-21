@@ -170,9 +170,9 @@ export default function App() {
       <IconButton icon="sun" size={16} className="theme-button" label="Choose theme" aria-haspopup="menu" onClick={(event) => {
       const box = event.currentTarget.getBoundingClientRect();
       openMenu([
-        { label: 'Dark', icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
+        { label: 'Like Windows', icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
         { label: 'Light', icon: 'sun', checked: theme === 'light', run: () => setTheme('light') },
-        { label: 'System', icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
+        { label: 'Dark', icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
       ], box);
     }} /></Titlebar>
     <div className="body">

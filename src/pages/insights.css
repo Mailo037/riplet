@@ -1,12 +1,18 @@
 /* Riplet-native Insights layout — measured local stats, calm surfaces, zero clutter */
 .insights {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--s4);
 }
 
-.insights-heading {
+.insights > .insights-heading {
   margin-bottom: 0;
   flex-wrap: wrap;
+}
+
+/* A hidden notice takes no gap. */
+.insights > .reveal:not(.open) {
+  margin-top: calc(-1 * var(--s4));
 }
 
 .insights-empty {

@@ -121,7 +121,7 @@ function Writing({ settings, save, needsText, openModels, showStyles }: Settings
         <Setting title={<>Translate to <span className="badge">Beta</span></>} detail={settings.translation !== 'off' && <><kbd>Ctrl+Alt+Shift+T</kbd> Check names and numbers in the preview.</>}>
           <Select label="Translate to" value={settings.translation} options={[{ value: 'off', label: 'Off' }, { value: 'en', label: 'English' }, { value: 'de', label: 'German' }]} onChange={(value) => void save('translation', value)} />
         </Setting>
-        <Setting title={<>Voice editing <span className="badge">Beta</span></>} detail={settings.voice_edit && <><kbd>Ctrl+Alt+Shift+E</kbd> <span className="setting-warning" role="alert">Approving the preview replaces the selected text.</span></>}>
+        <Setting title={<>Voice editing <span className="badge">Beta</span></>} detail={settings.voice_edit && <><kbd>Ctrl+Alt+Shift+E</kbd> Approving the preview replaces the selected text.</>}>
           <Toggle label="Voice editing" on={settings.voice_edit} onChange={(on) => void save('voice_edit', on)} />
         </Setting>
       </div>

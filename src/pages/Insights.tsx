@@ -366,7 +366,6 @@ export function InsightsPage({
               <div className="panel-head">
                 <div>
                   <h2>Languages & cleanup</h2>
-                  <p>Measured directly from saved transcripts</p>
                 </div>
               </div>
 
@@ -428,7 +427,6 @@ export function InsightsPage({
               <div className="panel-head">
                 <div>
                   <h2>Connected in Riplet</h2>
-                  <p>Live local setup linked to your dictations</p>
                 </div>
               </div>
               <div className="setup-links">
