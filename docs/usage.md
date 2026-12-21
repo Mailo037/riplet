@@ -6,7 +6,9 @@
 
 Place the cursor in your document. Press **Ctrl+Win** to start and again to finish. You can also use the small bar above the taskbar. The microphone on **Home** saves the result in History for you to copy.
 
-In **Settings → Recording**, choose a microphone and language. **Auto-detect** recognizes any of the 28 languages in the list. If words come out in another language or alphabet, choose yours instead. Accuracy differs: Italian, German, English and French work best, while Danish, Croatian and Estonian need more corrections. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
+In **Settings → Recording**, choose a microphone and language. **Auto-detect** recognizes every language in the list except Afrikaans. If words come out in another language or alphabet, choose yours instead. Accuracy differs: Italian, German, English and French work best, while Danish, Croatian and Estonian need more corrections.
+
+**Afrikaans** needs one more download of about 580 MB, offered right below the language. It uses a second speech engine that runs on your processor, so your words appear after you stop speaking. Expect more corrections than in English or German, and some Dutch spellings. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
 
 - **Tap to toggle** starts and stops recording on separate presses.
 - **Hold to talk** records until you release the shortcut.

@@ -62,6 +62,9 @@ fn read_output(
     })
 }
 
+pub(crate) const FAILED: &str =
+    "Local model inference failed. Check the model and runtime paths in Settings.";
+
 pub(crate) fn execute(command: &mut Command, cancelled: &AtomicBool) -> Result<String, String> {
     let mut child = Runtime::start(
         command.stdout(Stdio::piped()).stderr(Stdio::piped()),
@@ -106,7 +109,7 @@ pub(crate) fn execute(command: &mut Command, cancelled: &AtomicBool) -> Result<S
             );
         }
         return Err(
-            "Local model inference failed. Check the model and runtime paths in Settings.".into(),
+            FAILED.into(),
         );
     }
     let bytes = output
@@ -145,6 +148,9 @@ impl SpeechEngine for NemoSpeech {
         settings: &Settings,
         cancelled: &AtomicBool,
     ) -> Result<String, String> {
+        if crate::languages::needs_whisper(&settings.language) {
+            return crate::whisper::transcribe(wav, &settings.language, cancelled);
+        }
         let model = settings
             .speech_model_path
             .as_deref()

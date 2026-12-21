@@ -1,7 +1,9 @@
 // The Rust list in src-tauri/src/languages.rs must match; a test there checks it.
 // `action` shows the language's own name at the end of a menu row.
-export const languages = [
+// `extra` languages need the optional Whisper download.
+export const languages: { value: string; label: string; action?: string; extra?: true }[] = [
   { value: 'auto', label: 'Auto-detect' },
+  { value: 'af-ZA', label: 'Afrikaans', extra: true },
   { value: 'ar-AR', label: 'Arabic', action: 'العربية' },
   { value: 'bg-BG', label: 'Bulgarian', action: 'Български' },
   { value: 'zh-CN', label: 'Chinese', action: '中文' },
@@ -32,6 +34,9 @@ export const languages = [
   { value: 'uk-UA', label: 'Ukrainian', action: 'Українська' },
   { value: 'vi-VN', label: 'Vietnamese', action: 'Tiếng Việt' },
 ];
+
+// The languages that work right after the normal setup.
+export const builtInLanguages = languages.filter((language) => !language.extra);
 
 export function languageLabel(code: string): string {
   if (!code || code === 'auto') return 'Auto-detected';

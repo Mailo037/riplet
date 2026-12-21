@@ -146,6 +146,7 @@ export function useDictation() {
 export type Dictation = ReturnType<typeof useDictation>;
 
 type DownloadTask = ModelKind | 'engines' | 'pair';
+const modelNames: Record<ModelKind, string> = { speech: 'Speech model', text: 'Text model', whisper: 'Extra speech model' };
 
 export function useModelDownloads() {
   const [active, setActive] = useState<DownloadTask | null>(null);
@@ -164,7 +165,7 @@ export function useModelDownloads() {
     let mounted = true;
     let unlisten: (() => void) | undefined;
     api.onModelDownloadProgress((next) => {
-      if (!mounted || (next.kind !== 'speech' && next.kind !== 'text')) return;
+      if (!mounted || !(next.kind in modelNames)) return;
       if (activeRef.current === 'pair') {
         setProgress(next);
         return;
@@ -181,10 +182,10 @@ export function useModelDownloads() {
         setProgress(null);
         setCanceling(false);
         if (stage === 'complete' || stage === 'completed' || stage === 'done') {
-          setMessage(`${next.kind === 'speech' ? 'Speech' : 'Text'} model downloaded.`);
+          setMessage(`${modelNames[next.kind]} downloaded.`);
           setCompletedVersion((version) => version + 1);
         } else if (stage === 'error' || stage === 'failed') {
-          setError(`${next.kind === 'speech' ? 'Speech' : 'Text'} model download failed. Check your connection and free disk space.`);
+          setError(`${modelNames[next.kind]} download failed. Check your connection and free disk space.`);
         } else {
           setMessage('Model download stopped.');
         }
@@ -228,7 +229,7 @@ export function useModelDownloads() {
   function download(kind: ModelKind, model?: string) {
     return run(kind, async () => {
       await api.downloadModel(kind, model);
-      setMessage(`${kind === 'speech' ? 'Speech' : 'Text'} model downloaded.`);
+      setMessage(`${modelNames[kind]} downloaded.`);
     }, model);
   }
 

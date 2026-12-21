@@ -18,6 +18,7 @@ use crate::model_config::catalog_model;
 pub enum ModelKind {
     Speech,
     Text,
+    Whisper,
 }
 
 impl TryFrom<&str> for ModelKind {
@@ -27,7 +28,8 @@ impl TryFrom<&str> for ModelKind {
         match value {
             "speech" => Ok(Self::Speech),
             "text" => Ok(Self::Text),
-            _ => Err("Unknown model kind; expected 'speech' or 'text'".into()),
+            "whisper" => Ok(Self::Whisper),
+            _ => Err("Unknown model kind; expected 'speech', 'text' or 'whisper'".into()),
         }
     }
 }
@@ -40,11 +42,11 @@ pub struct ModelDownloadProgress {
     pub stage: &'static str,
 }
 
-struct ModelSpec {
-    name: &'static str,
-    url: &'static str,
-    size: u64,
-    sha256: &'static str,
+pub struct ModelSpec {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
 }
 
 impl ModelKind {
@@ -52,6 +54,7 @@ impl ModelKind {
         match self {
             Self::Speech => "speech",
             Self::Text => "text",
+            Self::Whisper => "whisper",
         }
     }
 
@@ -336,14 +339,24 @@ pub fn download(
     app: &tauri::AppHandle,
 ) -> Result<PathBuf, String> {
     let kind = ModelKind::try_from(kind)?;
+    download_file(kind, &kind.spec(model)?, directory, cancelled, app)
+}
+
+/// Downloads one pinned file and gives it its final name only after its checksum matched.
+pub fn download_file(
+    kind: ModelKind,
+    spec: &ModelSpec,
+    directory: &Path,
+    cancelled: &AtomicBool,
+    app: &tauri::AppHandle,
+) -> Result<PathBuf, String> {
     check_cancelled(cancelled)?;
     ensure_local_directory(directory, app)?;
-    let spec = kind.spec(model)?;
-    let (destination, part) = model_paths(directory, &spec);
+    let (destination, part) = model_paths(directory, spec);
 
     if regular_file_size(&destination)?.is_some() {
         emit_progress(app, kind, 0, spec.size, "verifying");
-        if verify_file(&destination, &spec, cancelled)? {
+        if verify_file(&destination, spec, cancelled)? {
             emit_progress(app, kind, spec.size, spec.size, "complete");
             return Ok(destination);
         }
@@ -358,8 +371,8 @@ pub fn download(
         offset = 0;
     } else if offset == spec.size {
         emit_progress(app, kind, spec.size, spec.size, "verifying");
-        if verify_file(&part, &spec, cancelled)? {
-            promote_verified(&part, &destination, &spec, cancelled)?;
+        if verify_file(&part, spec, cancelled)? {
+            promote_verified(&part, &destination, spec, cancelled)?;
             emit_progress(app, kind, spec.size, spec.size, "complete");
             return Ok(destination);
         }
@@ -383,14 +396,14 @@ pub fn download(
         .timeout(Duration::from_secs(3600))
         .build()
         .map_err(|error| format!("Cannot initialize secure model download: {error}"))?;
-    download_to_part(&client, &part, &spec, kind, cancelled, app, offset)?;
+    download_to_part(&client, &part, spec, kind, cancelled, app, offset)?;
     emit_progress(app, kind, spec.size, spec.size, "verifying");
-    if !verify_file(&part, &spec, cancelled)? {
+    if !verify_file(&part, spec, cancelled)? {
         fs::remove_file(&part)
             .map_err(|error| format!("Cannot remove corrupted model download: {error}"))?;
         return Err("Model download failed SHA-256 verification".into());
     }
-    promote_verified(&part, &destination, &spec, cancelled)?;
+    promote_verified(&part, &destination, spec, cancelled)?;
     emit_progress(app, kind, spec.size, spec.size, "complete");
     Ok(destination)
 }
@@ -411,7 +424,7 @@ mod tests {
     #[test]
     fn paths_use_only_controlled_model_names() {
         let directory = Path::new("models");
-        for kind in [ModelKind::Speech, ModelKind::Text] {
+        for kind in [ModelKind::Speech, ModelKind::Text, ModelKind::Whisper] {
             let spec = kind.spec(None).unwrap();
             let (destination, partial) = model_paths(directory, &spec);
             assert_eq!(

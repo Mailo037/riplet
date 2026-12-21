@@ -165,6 +165,9 @@ fn run(
     cancelled: &AtomicBool,
     mut partial: impl FnMut(String),
 ) -> Result<String, String> {
+    if crate::languages::needs_whisper(&settings.language) {
+        return crate::whisper::dictate(&settings.language, &feed, stop, cancelled);
+    }
     let model = settings
         .speech_model_path
         .as_deref()

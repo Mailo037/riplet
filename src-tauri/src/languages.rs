@@ -1,4 +1,5 @@
-//! Languages the recommended speech model transcribes without extra training.
+//! Languages Riplet understands. The recommended speech model transcribes all of them
+//! without extra training, except those in `needs_whisper`.
 //! `src/languages.ts` shows the same list. A test below keeps both in step.
 
 pub struct Language {
@@ -20,6 +21,11 @@ const ENGLISH: &str = "comma, period, question mark, new line, new paragraph";
 const GERMAN: &str = "Komma, Punkt, Fragezeichen, neue Zeile, neuer Absatz";
 
 pub const LANGUAGES: &[Language] = &[
+    language(
+        "af-ZA",
+        "Afrikaans",
+        "komma, punt, vraagteken, nuwe reël, nuwe paragraaf",
+    ),
     language(
         "ar-AR",
         "Arabic",
@@ -151,6 +157,11 @@ pub fn find(code: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|language| language.code == code)
 }
 
+/// These use the optional engine in `whisper.rs`, marked `extra` in the interface.
+pub fn needs_whisper(code: &str) -> bool {
+    code == "af-ZA"
+}
+
 pub fn supported(code: &str) -> bool {
     code == "auto" || find(code).is_some()
 }
@@ -186,14 +197,19 @@ mod tests {
             .collect();
         assert_eq!(offered, supported);
         for language in LANGUAGES {
-            assert!(source.contains(&format!("label: '{}'", language.name)));
+            let line = source
+                .lines()
+                .find(|line| line.contains(&format!("'{}'", language.code)))
+                .unwrap();
+            assert!(line.contains(&format!("label: '{}'", language.name)));
+            assert_eq!(line.contains("extra: true"), needs_whisper(language.code));
         }
     }
 
     #[test]
     fn unsupported_languages_are_rejected() {
         assert!(supported("auto") && supported("nl-NL"));
-        for code in ["", "nl", "af-ZA", "el-GR", "AUTO"] {
+        for code in ["", "nl", "af", "el-GR", "AUTO"] {
             assert!(!supported(code), "{code}");
         }
     }
