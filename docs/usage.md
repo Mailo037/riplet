@@ -49,6 +49,6 @@ If Windows blocks insertion, copy the result from History. If ordinary speech re
 
 In **Settings → Privacy**, set separate time limits for text and audio. Shortening a limit can delete existing items immediately. Expiring a dictation removes its attached audio too. Turning off **Save audio** stops saving new successful recordings. Failed dictations still keep recovery audio until a successful retry or the audio limit. **Forever** disables that expiry limit. Cleanup runs on startup, when limits change and hourly while running.
 
-In **Settings → Models → Engines**, **Keep speech model loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes and works with normal cleanup too.
+In **Settings → Models → Engines**, **Keep models loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes. The text model stays loaded only on a supported GPU and up to 1.5 GB in size, which includes Qwen3.5 0.8B and 2B.
 
 **Settings → General** controls the theme, full-screen bar and optional Windows startup. Closing the main window leaves Riplet in the notification area. Click its tray icon to reopen it or right-click and choose **Quit Riplet**. Press **Ctrl+B** to collapse or expand the sidebar.

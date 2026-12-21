@@ -28,11 +28,13 @@ Run the debug executable with `--diagnostics` to inspect the local setup without
 
 For the optional streaming and cleanup test, set `RIPLET_TEST_AUDIO` to a German WAV containing the words “Anna” and “Donnerstag”. Install the recommended models first. In a configured MSVC shell run `cargo test --manifest-path src-tauri/Cargo.toml --lib german_dictation_with_real_engines -- --ignored --nocapture`. Set `RIPLET_TEST_LIVE=1` to feed the WAV in real time and measure the delay between the last frame and the corrected text. The test prints both transcripts, so use a non-sensitive sample.
 
+To compare a cold and a preloaded text engine, set `RIPLET_TEST_LLAMA` to a `llama-server` path and `RIPLET_TEST_TEXT_MODEL` to a GGUF file. Then run `cargo test --manifest-path src-tauri/Cargo.toml --lib preloaded_text -- --ignored --nocapture`.
+
 ## How dictation works
 
 The microphone streams audio to NeMo-Speech.cpp over loopback. Partial transcripts arrive through `dictation-state`. Audio meters listen separately for `microphone-level`. Riplet saves the raw text to SQLite before sending structured chat messages to the local llama.cpp server. A configured `llama-cli.exe` path resolves to its sibling `llama-server.exe`.
 
-With the recommended Nemotron and Qwen3.5 0.8B pair on CUDA, Riplet loads only the speech model during live recognition. The text model starts after the recording ends, so a recording does not keep both models in memory at once. Only the completed transcript is submitted for cleanup. Fast mode skips this step. Larger text models, CPU engines and file imports load sequentially. Ordinary recordings keep mono 16-bit PCM at up to 16 kHz. A failed speech recognition attempt preserves recovery audio under the audio retention policy. Cancellation stops local inference processes. The speech model can stay loaded for a limited time when **Keep speech model loaded** is enabled.
+Text models up to 1.5 GB on a GPU load while the user is still speaking and read the cleanup instructions in advance. Only the completed transcript is submitted for cleanup. If that early load fails, Riplet stops the idle speech engine and starts the text engine once more. Both models are in memory during such a recording. Fast mode skips the text model. Larger text models, CPU engines and file imports load sequentially. Ordinary recordings keep mono 16-bit PCM at up to 16 kHz. A failed speech recognition attempt preserves recovery audio under the audio retention policy. Cancellation stops local inference processes. Both models can stay loaded for a limited time when **Keep models loaded** is enabled. Changing a model, an engine or this setting stops the idle engines.
 
 Catalog downloads are verified with SHA-256. Model availability checks the GGUF header. Win32 input sends Unicode text and line breaks to the remembered window. Windows focus and elevation rules can prevent insertion.
 
