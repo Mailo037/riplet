@@ -2,12 +2,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMicrophone, type Dictation, type ModelDownloads, type SettingsStore } from './hooks';
 import { HowTo } from './HowTo';
 import { desktopAvailable, type Settings } from './ipc';
-import { languages } from './languages';
 import { phaseDetails } from './phase';
 import { MistPhoto, setupAction, SetupParts, SetupProgress, type Setup } from './Setup';
 import { Button, Notice, Reveal, Scroll, Select, Setting, Wave } from './ui/base';
 import { Icon } from './ui/Icon';
 import './onboarding.css';
+
+const languages = [
+  { value: 'auto', label: 'Auto-detect' },
+  { value: 'en-US', label: 'English' },
+  { value: 'de-DE', label: 'German' },
+];
 
 const steps = [
   { id: 'welcome', image: '/cards/home-forest.jpg' },

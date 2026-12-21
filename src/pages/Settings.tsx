@@ -4,7 +4,6 @@ import { SetupCard, type Setup } from '../Setup';
 import { demoSettings } from '../demoData';
 import { formatBytes } from '../format';
 import { useMicrophone, type useAppUpdate, type ModelDownloads, type SettingsStore, type Theme } from '../hooks';
-import { languages } from '../languages';
 import { desktopAvailable, type ModelKind, type ModelOption, type Settings } from '../ipc';
 import { Button, Notice, Reveal, Segments, Select, Setting, Toggle } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
@@ -20,6 +19,11 @@ const sections: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: 'privacy', label: 'Privacy', icon: 'clock' },
   { id: 'models', label: 'Models', icon: 'chip' },
   { id: 'look', label: 'General', icon: 'sun' },
+];
+const languages = [
+  { value: 'auto', label: 'Auto-detect' },
+  { value: 'en-US', label: 'English' },
+  { value: 'de-DE', label: 'German' },
 ];
 const shortcuts = ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((value) => ({ value, label: value }));
 const shortcutModes = [
