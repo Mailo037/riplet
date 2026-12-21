@@ -311,7 +311,7 @@ impl DictationManager {
             .ok_or("Dictation settings are unavailable.")?;
         let transcript = match result {
             Ok(transcript) => transcript,
-            Err(error) => {
+            Err(mut error) => {
                 if error != "Cancelled"
                     && !self.cancelled.load(Ordering::Acquire)
                     && self.snapshot.lock().map_err(|e| e.to_string())?.mode == "dictate"
@@ -328,6 +328,7 @@ impl DictationManager {
                     audio::write_wav(audio.path(), &samples, rate)?;
                     audio.persist(&destination).map_err(|e| e.to_string())?;
                     eprintln!("Recording retained for recovery: {}", destination.display());
+                    error.push_str(" Your recording is in History.");
                     let partial = self
                         .snapshot
                         .lock()

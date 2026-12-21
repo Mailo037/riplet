@@ -4,7 +4,7 @@ import { desktopAvailable, errorMessage } from './ipc';
 import { useLayers } from './ui/layers';
 import { Icon } from './ui/Icon';
 
-export function Titlebar({ title, children, leading, notes = false }: { title: string; children?: ReactNode; leading?: ReactNode; notes?: boolean }) {
+export function Titlebar({ title, children, leading, notes = false }: { title?: string; children?: ReactNode; leading?: ReactNode; notes?: boolean }) {
   const { toast } = useLayers();
   const [maximized, setMaximized] = useState(false);
   useEffect(() => {
@@ -30,7 +30,7 @@ export function Titlebar({ title, children, leading, notes = false }: { title: s
     else if (!notes) void control('toggleMaximize');
   }
   return <header className="titlebar" onMouseDown={drag}>
-    <img src="/icon.svg" width={20} height={20} alt="" draggable={false} /><span>{title}</span>{leading}<div className="titlebar-actions">{children}</div>
+    {!notes && <><img src="/icon.svg" width={20} height={20} alt="" draggable={false} /><span>{title}</span></>}{leading}<div className="titlebar-actions">{children}</div>
     <div className="window-buttons">
       {!notes && <>
         <button type="button" aria-label="Minimize" onClick={() => void control('minimize')}><Icon name="minimize" size={16} /></button>

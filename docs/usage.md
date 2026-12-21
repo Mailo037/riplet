@@ -14,6 +14,8 @@ In **Settings → Recording**, choose a microphone and language. You can switch 
 
 Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
 
+If the speech engine stops during a recording, Riplet restarts it and transcribes the whole recording again.
+
 ## Write and insert text
 
 **Settings → Writing** controls the following options.
@@ -35,7 +37,7 @@ Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter se
 
 - **Dictionary → Words** pairs spoken phrases with preferred spellings.
 - **Dictionary → Snippets** stores exact text up to 10,000 characters. Say the trigger alone, for example “my signature”. Links and line breaks stay intact.
-- **Scratchpad** saves drafts automatically. Pin it to keep it above other windows. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
+- **Scratchpad** saves drafts automatically. Dictated words appear at the cursor while you speak. Copy everything with one click, or clear the page and undo it within a few seconds. Pin it to keep it above other windows. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
 
 ## Review and recover text
 

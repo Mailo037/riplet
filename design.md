@@ -28,3 +28,10 @@ Build pages from these. If something is missing, add a prop, not a copy.
 ## Exceptions
 - The small bar above the taskbar is a real pill (22 px corners, round buttons). It rests as five dots, grows with the spoken text up to 4 lines and bounces a little. It is always dark and has a thin line, so it can be seen on any app. Live text is italic.
 - The app icon has a soft fade. Feature photos fade behind text for contrast. Show at most one photo per page and hide it while editing the dictionary.
+
+## Scratchpad
+Scratchpad is a sheet of its own, not a page of the main window. No logo, no title, no cards.
+- **Photo**: it fills the window. It is sharp while the sheet is empty and blurs away as soon as there is text. An empty sheet is dark in both themes, a written one follows the theme.
+- **Words**: they appear at the cursor in italics while you speak, blur while Riplet works and come back sharp in their final form.
+- **Bar**: one bar with the orange button in the middle. Its neighbours change with it: copy and clear, or pause and cancel. Alone, the button has no bar behind it.
+- **Messages**: one at a time, above the bar. Only problems of a dictation that began in this window are shown.
