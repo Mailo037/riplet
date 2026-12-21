@@ -147,6 +147,8 @@ fn run(
         .arg(recording.file_name().unwrap_or_default())
         .args(["-l", code.split('-').next().unwrap_or(code)])
         .args(["-t", &threads.to_string()])
+        // Trying one reading instead of five is much faster on a processor.
+        .args(["--beam-size", "1", "--best-of", "1"])
         .args(["--no-timestamps", "--no-prints"]);
     Ok(joined(&inference::execute(&mut command, cancelled)?))
 }
