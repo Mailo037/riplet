@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { EntryList } from '../Entries';
 import { demoHomeHistory } from '../demoData';
-import { HowTo } from '../HowTo';
+import { howToWords, Keys } from '../HowTo';
 import type { Setup } from '../Setup';
 import { useHistoryVersion, type Dictation, type SettingsStore } from '../hooks';
 import { api, desktopAvailable, errorMessage, type HomeHistory } from '../ipc';
@@ -33,9 +33,9 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
 
   const needsEngines = store.engines && (!store.engines.speech.available || (!store.settings?.fast_mode && !store.engines.text.available));
   const running = setup.stage === 'running';
-  const missing = running && store.ready && !store.ready.speech ? `Getting Riplet ready. ${setup.percent === null ? 'You can keep using your PC.' : `${setup.percent}% done.`}`
-    : needsEngines ? 'Riplet needs one download before you can start.'
-    : store.ready && !store.ready.speech ? 'Riplet needs one download before you can start.'
+  const missing = running && store.ready && !store.ready.speech ? `Getting Riplet ready.${setup.percent === null ? '' : ` ${setup.percent}%`}`
+    : needsEngines ? 'One download, then you can start.'
+    : store.ready && !store.ready.speech ? 'One download, then you can start.'
     : store.ready && !store.settings?.fast_mode && !store.ready.text ? 'Add a text model or turn on Fast mode to dictate.'
     : null;
   const displayRecent = recent?.entries.length ? recent : !desktopAvailable ? demoHomeHistory : recent ?? { entries: [], counts: [] };
@@ -71,8 +71,8 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
       </div>
       <RecentEntries learnCorrections={store.settings?.learn_corrections ?? !desktopAvailable} allowTranscription={!blocked && settled} entries={displayRecent.entries} onChange={load} onError={setError} onRemove={load} />
     </section> : modelsReady ? <section className="first-steps fade">
-      <h2>Your first dictation</h2>
-      <HowTo settings={store.settings} inApp />
+      <Keys settings={store.settings} />
+      <strong>{howToWords(store.settings).hold}</strong>
     </section> : <Empty title="No dictations yet">What you say shows up here.</Empty>}
   </>;
 }

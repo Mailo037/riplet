@@ -20,13 +20,14 @@ Shared values live in `src/tokens.css`. Use the 4, 8, 12, 16, 24 and 32 px spaci
 
 ## Nature
 - The feature photos are one series: calm woods and water in low morning light, no people, dark on the left. New photos must fit in.
-- The introduction is the only place where a photo fills the window. Then it moves to the left, and every step has its own photo. These two movements take 480 ms.
-- During setup, mist covers the photo. It lifts as the download fills up. Use it only for real progress.
-- People meet Riplet here for the first time. Say what a thing does, not what it is called: no model names, engines or CPU in the introduction or on Home. Those belong in Settings → Models. Draw the Windows key, because "Win" is not printed on keyboards.
+- In the introduction a photo fills the window. Everywhere else it stays inside a card.
+- Blur means not done yet, sharp means done. In the introduction and the setup card the photo gets sharp with real progress: the download, the microphone test, the first dictation. New words come out of the blur (480 ms).
+- The introduction shows one thing at a time: a title of up to four words, one visual and one orange button. No paragraphs, no lists, no explanations. If a step needs more words, change the step.
+- No model names, engines or CPU in the introduction or on Home. Those belong in Settings → Models. Draw the Windows key, because "Win" is not printed on keyboards.
 
 ## Parts
-- `src/Setup.tsx`: the one setup state for the introduction, Home and Settings, with its parts, progress and card.
-- `src/HowTo.tsx`: the shortcut as keys, with the steps of a first dictation.
+- `src/Setup.tsx`: the one setup state for the introduction, Home and Settings, with its progress and card.
+- `src/HowTo.tsx`: the shortcut as keys and the words for it.
 - `src/ui/base.tsx`: button, icon button, select, switch, segments, setting row, notice, empty state, scroll frame, wave.
 - `src/ui/layers.tsx`: the one menu (right click, long press, drop-down), the delete question, the toast.
 - `src/ui/Icon.tsx` contains the rounded 24 × 24 drawings. Pick by action from the [Riplet icon catalogue](docs/riplet-icons.html). Use outlines with filled play, stop and active pin shapes.
