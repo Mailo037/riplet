@@ -66,8 +66,12 @@ fn unpack(archive: &Path, directory: &Path) -> Result<(), String> {
             .next()
             .unwrap_or("")
             .to_owned();
-        let library = name.ends_with(".dll") && (name.starts_with("ggml") || name == "whisper.dll");
-        if name != BINARY && !library {
+        let library = name.ends_with(".dll")
+            && ["ggml", "whisper.dll", "msvcp140", "vcruntime140"]
+                .iter()
+                .any(|start| name.starts_with(start));
+        // Licences travel with the program.
+        if name != BINARY && !library && !name.ends_with(".txt") {
             continue;
         }
         let mut target =
@@ -150,7 +154,14 @@ fn run(
         // One reading instead of five. The accuracy in the pull request was measured like this.
         .args(["--beam-size", "1", "--best-of", "1"])
         .args(["--no-timestamps", "--no-prints"]);
-    Ok(joined(&inference::execute(&mut command, cancelled)?))
+    let output = inference::execute(&mut command, cancelled).or_else(|error| {
+        if error != inference::FAILED {
+            return Err(error);
+        }
+        // A full or unsupported graphics card should only cost time, not the dictation.
+        inference::execute(command.arg("--no-gpu"), cancelled)
+    })?;
+    Ok(joined(&output))
 }
 
 /// Whisper prints one line per segment, also in the middle of a sentence.
@@ -214,6 +225,8 @@ mod tests {
             "Release/whisper.dll",
             "Release/ggml-cpu-x64.dll",
             "Release/SDL2.dll",
+            "Release/vcruntime140.dll",
+            "Release/LICENSE.txt",
             "Release/whisper-server.exe",
             "../../whisper.dll",
         ] {
@@ -231,7 +244,13 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["ggml-cpu-x64.dll", "whisper-cli.exe", "whisper.dll"]
+            [
+                "LICENSE.txt",
+                "ggml-cpu-x64.dll",
+                "vcruntime140.dll",
+                "whisper-cli.exe",
+                "whisper.dll"
+            ]
         );
         assert!(!temp.path().join("whisper.dll").exists());
     }
