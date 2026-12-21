@@ -31,6 +31,7 @@ const shapes = {
   monitor: <><rect x="3.5" y="4.5" width="17" height="12" rx="2" /><path d="M8 20h8M12 16.5V20" /></>,
   chip: <path d="M8.5 6h7A2.5 2.5 0 0 1 18 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 15.5v-7A2.5 2.5 0 0 1 8.5 6ZM10 2.5V6M14 2.5V6M10 18v3.5M14 18v3.5M2.5 10H6M2.5 14H6M18 10h3.5M18 14h3.5" />,
   sidebar: <path className="icon-panel" d={panelPath(9.5)} style={{ '--collapsed-panel': `path("${panelPath(6.9)}")` } as CSSProperties} />,
+  windows: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="currentColor" stroke="none" />,
   pin: <path d="M9 3h6l-1 7 3 3v2H7v-2l3-3zM12 15v6" />,
   pinned: <path d="M9 2h6a1 1 0 0 1 .99 1.14l-.93 6.5 2.65 2.65A1 1 0 0 1 18 13v2a1 1 0 0 1-1 1h-4v5a1 1 0 0 1-2 0v-5H7a1 1 0 0 1-1-1v-2a1 1 0 0 1 .29-.71l2.65-2.65-.93-6.5A1 1 0 0 1 9 2Z" fill="currentColor" stroke="none" />,
   minimize: <path d="M6 12h12" />,

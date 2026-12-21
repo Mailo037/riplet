@@ -1,0 +1,43 @@
+/* The setup job: its parts, its progress and the card in Settings. */
+.setup-parts { margin: 0; padding: var(--s1) 0; list-style: none; border-radius: var(--radius); background: var(--tile); }
+.setup-parts li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); }
+.setup-parts li + li { position: relative; }
+.setup-parts li + li::before { content: ''; position: absolute; inset: 0 var(--s4) auto; height: 1px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.setup-mark { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--lift); color: var(--ink-2); transition: background var(--calm), color var(--calm); }
+.setup-mark .icon { opacity: 0; transform: scale(.42); transition: opacity var(--calm), transform var(--calm) var(--ease); }
+.done > .setup-mark .icon { opacity: 1; transform: none; }
+.active > .setup-mark { background: color-mix(in srgb, var(--accent) 45%, var(--lift)); }
+.done > .setup-mark { background: var(--accent); color: var(--on-accent); }
+.setup-amount { color: var(--ink-3); font-size: var(--small); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.setup-line { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
+.setup-line > :first-child { font-weight: 500; }
+.setup-percent { margin-left: auto; font-size: var(--small); font-variant-numeric: tabular-nums; opacity: .8; }
+.progress .unknown { opacity: .6; animation: unknown 1.4s ease-in-out infinite alternate; }
+@keyframes unknown { from { opacity: .25; } }
+
+.nature-card-media.mist { filter: blur(14px) brightness(1.25) saturate(.7); scale: 1.08; transition: opacity 900ms ease-out; }
+.setup-card { margin-bottom: var(--s4); padding: var(--s5); }
+.settings-panel .setup-card h2 { margin: 0 0 var(--s1); color: inherit; font-size: var(--count); line-height: 1.25; letter-spacing: -.02em; }
+.setup-card p { max-width: 52ch; text-wrap: pretty; }
+.tile.setup-card p { color: var(--ink-2); }
+.setup-card .setup-progress { margin-top: var(--s4); }
+.setup-card.nature-card { padding-right: var(--s5); }
+.setup-card .nature-card-media { mask-image: linear-gradient(100deg, #0006, #0008 60%, #000b); }
+.nature-card .progress { background: #ffffff3d; }
+.nature-card .setup-progress .button { background: #101512b3; }
+.nature-card .setup-progress .button:hover:not(:disabled) { background: #101512; }
+
+.notice.danger .button:not(.main, .danger) { color: var(--ink); }
+
+/* The first dictation: the keys to press and three steps. */
+.how-to { display: flex; align-items: center; gap: var(--s5); padding: var(--s4); }
+.how-to-keys { flex: none; display: grid; gap: var(--s2); }
+.how-to-keys small { max-width: 14ch; line-height: 1.35; color: var(--ink-3); font-size: var(--small); }
+.keys { display: flex; gap: var(--s2); }
+.key { min-width: 52px; height: 44px; display: grid; place-items: center; padding: 0 var(--s3); border-radius: var(--radius-in); background: var(--lift); box-shadow: 0 3px 0 var(--ink-4); font-weight: 600; transition: background var(--quick), color var(--quick), box-shadow var(--quick), transform var(--quick) var(--ease); }
+.keys.down .key { background: var(--accent); color: var(--on-accent); box-shadow: none; transform: translateY(3px); }
+.how-to ol { display: grid; gap: var(--s1); margin: 0; padding-left: 1.4em; color: var(--ink-2); }
+.how-to li::marker { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.how-to li[aria-current] { color: var(--ink); font-weight: 600; }
+.first-steps h2 { margin: 0 0 var(--s3); color: var(--ink); font-size: var(--heading); }
+@container (max-width: 400px) { .how-to { gap: var(--s4); padding: var(--s3); } }

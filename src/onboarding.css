@@ -1,0 +1,64 @@
+/* The photo fills the window first, then makes room for the steps. */
+.onboarding { --scene: 480ms; position: relative; display: flex; margin: 0 var(--s2) var(--s2); }
+.onboarding-photo { position: relative; isolation: isolate; flex: none; width: 100%; overflow: hidden; border-radius: var(--radius); background: #101512; color: white; transition: width var(--scene) var(--ease); }
+.onboarding.inside .onboarding-photo { width: 42%; }
+.onboarding-scene { position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity var(--scene) ease-out; }
+.onboarding-scene.on { opacity: 1; }
+.onboarding-scene .nature-card-media { opacity: 1; mask-image: none; }
+.onboarding-scene.welcome .nature-card-media { object-position: 60% 50%; }
+.onboarding-scene.models .nature-card-media { object-position: 76% 50%; }
+.onboarding-scene.microphone .nature-card-media { object-position: 58% 50%; }
+.onboarding-scene.try .nature-card-media { object-position: 88% 50%; }
+/* The panel stands on the window colour, so light tiles need more contrast. */
+[data-theme='light'] .onboarding { --tile: var(--surface); }
+/* Darkens the lower left corner, where the welcome text stands. */
+.onboarding-photo::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(20deg, #101512d9 8%, #10151266 42%, transparent 68%); transition: opacity var(--scene) ease-out; }
+.onboarding.inside .onboarding-photo::before { opacity: 0; }
+
+.onboarding-welcome { position: absolute; left: var(--s6); bottom: var(--s6); width: min(440px, 100vw - 96px); transition: opacity var(--quick) ease-out, visibility var(--quick); }
+.onboarding-welcome h1 { margin-bottom: var(--s2); font-size: 36px; line-height: 1.15; letter-spacing: -.025em; }
+.onboarding-welcome p { max-width: 38ch; font-size: var(--read); color: #ffffffe6; text-wrap: pretty; }
+.onboarding-welcome .nature-card-actions { margin-top: var(--s5); }
+.onboarding-welcome .button:not(.main) { background: #ffffff24; }
+.onboarding-welcome .button:not(.main):hover { background: #ffffff3d; }
+.onboarding.inside .onboarding-welcome { opacity: 0; visibility: hidden; }
+
+.onboarding-panel { position: absolute; inset: 0 0 0 42%; display: flex; flex-direction: column; padding: var(--s5) var(--s5) var(--s4) var(--s6); opacity: 0; visibility: hidden; transform: translateX(var(--s5)); transition: opacity var(--calm) ease-out, transform var(--scene) var(--ease), visibility var(--calm); }
+.onboarding.inside .onboarding-panel { opacity: 1; visibility: visible; transform: none; transition-delay: 120ms, 0ms, 0ms; }
+.onboarding-steps { display: flex; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
+.onboarding-steps li { width: var(--s5); height: 4px; border-radius: var(--radius-sm); background: var(--ink-4); transition: background var(--calm) ease-out; }
+.onboarding-steps .on { background: var(--accent); }
+.onboarding-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.onboarding-content { flex: 1; min-height: 0; }
+.onboarding-content > .scroll > div { min-height: 100%; display: grid; align-items: center; }
+.onboarding-step { container-type: inline-size; min-width: 0; max-width: 560px; padding-block: var(--s4); }
+.onboarding-step h1 { margin-bottom: var(--s1); font-size: 26px; }
+.onboarding-step h1:focus { box-shadow: none; }
+.onboarding-step > p { margin-bottom: var(--s5); color: var(--ink-2); text-wrap: pretty; }
+.onboarding-step .stack { gap: 0; padding-block: var(--s1); border-radius: var(--radius); background: var(--tile); }
+.onboarding-step .stack > * + * { position: relative; }
+.onboarding-step .stack > * + *::before { content: ''; position: absolute; inset: 0 var(--s4) auto; height: 1px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.onboarding-step .how-to { margin-bottom: var(--s3); }
+.onboarding-step .setting { min-height: 52px; padding-block: var(--s2); }
+.onboarding-step .setting .select { width: min(224px, 58cqi); }
+.onboarding-step .setup-progress { margin-top: var(--s4); }
+.onboarding-step .notice { margin-block: var(--s3) 0; }
+.onboarding-step > p + .reveal .notice { margin-block: 0 var(--s3); }
+.onboarding-actions { display: flex; justify-content: flex-end; gap: var(--s2); padding-top: var(--s3); }
+.onboarding-back { margin-right: auto; }
+.onboarding-actions .button.onboarding-back { padding-inline: var(--s3); background: none; color: var(--ink-2); }
+.onboarding-actions .button.onboarding-back:hover { color: var(--ink); background: var(--tile); }
+
+.listening { display: grid; justify-items: center; gap: var(--s3); margin-bottom: var(--s3); padding: var(--s5) var(--s4) var(--s4); text-align: center; color: var(--ink-3); font-size: var(--small); }
+.listening .heard { display: flex; align-items: center; gap: var(--s2); color: var(--ink); font-size: var(--body); font-weight: 600; }
+.listening .heard svg { color: var(--accent); }
+.listening .wave { height: 48px; gap: 4px; transition: color var(--calm); }
+.listening .wave i { width: 4px; }
+.listening:not(.on) .wave { color: var(--ink-4); }
+.listening:not(.on) .wave i { animation: none; }
+.try-field { display: grid; padding: var(--s4) var(--s4) var(--s2); cursor: text; }
+.try-field textarea { width: 100%; height: 78px; resize: none; outline: 0; font-size: var(--read); line-height: 1.6; }
+.try-field textarea:focus-visible { box-shadow: none; }
+.try-field span { min-height: 20px; color: var(--ink-3); font-size: var(--small); }
+
+@media (prefers-reduced-motion: reduce) { .onboarding-panel { transform: none; } }
