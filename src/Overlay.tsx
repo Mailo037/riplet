@@ -12,11 +12,11 @@ const REST_HOVER_COMPACT = { width: 92, height: 28 };
 const TRANSLATE_WIDTH = 32;
 // The text has two widths only, so the lines stay still while you speak.
 const NORMAL = { row: 44, minWidth: 284, textWidth: 364, side: 20, top: 14, lines: 4, bars: 19, noteWidth: 284, done: { width: 88, height: 36 } };
-const COMPACT = { row: 36, minWidth: 172, textWidth: 260, side: 12, top: 8, lines: 2, bars: 9, noteWidth: 196, done: { width: 84, height: 28 } };
+const COMPACT = { row: 36, minWidth: 172, textWidth: 260, side: 12, top: 8, lines: 2, bars: 9, noteWidth: 196, done: { width: 76, height: 28 } };
 // The same size as `PILL_WINDOW` in `lib.rs`.
 const WINDOW = { width: 440, height: 190 };
 const LINE = 23;
-const PROBLEM = { textWidth: 296, padding: 21 };
+const PROBLEM = { textWidth: 308, line: 20, padding: 24, actions: 72 };
 const GROW_MS = 280;
 const VOICE_THRESHOLD = 0.18;
 const WAVE_HEIGHT = 24;
@@ -155,12 +155,12 @@ export function Overlay() {
     return () => observer.disconnect();
   }, []);
 
-  const side = failure ? (canRetry ? 44 : NORMAL.side) : layout.side;
+  const side = failure ? NORMAL.side : layout.side;
   const textWidth = failure ? PROBLEM.textWidth : layout.textWidth;
-  const shown = text ? Math.min(box.height, LINE * (failure ? NORMAL.lines : layout.lines)) : 0;
+  const shown = text ? Math.min(box.height, failure ? PROBLEM.line * NORMAL.lines : LINE * layout.lines) : 0;
   const wide = !!text && box.width + layout.side * 2 > layout.minWidth;
   const rest = compact ? (hover ? REST_HOVER_COMPACT : REST_COMPACT) : (hover ? REST_HOVER : REST);
-  const size = failure ? { width: Math.max(layout.minWidth, side + box.width + 44), height: Math.max(NORMAL.row, shown + PROBLEM.padding) }
+  const size = failure ? { width: side + box.width + (canRetry ? PROBLEM.actions : 44), height: Math.max(NORMAL.row, shown + PROBLEM.padding) }
     : done ? layout.done
     : open ? { width: wide ? layout.textWidth + layout.side * 2 : working && !starting ? layout.noteWidth : layout.minWidth, height: layout.row + (shown ? shown + layout.top : 0) }
     : { width: rest.width + (hover && translation !== 'off' ? TRANSLATE_WIDTH : 0), height: rest.height };

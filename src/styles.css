@@ -291,9 +291,8 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .overlay-context-menu .danger svg { color: var(--danger); }
 .overlay-menu-check { width: 14px; margin-left: auto; padding-left: var(--s2); box-sizing: content-box; }
 .overlay-context-menu .overlay-menu-check svg { color: var(--accent); }
-/* The thin line and the close shadow keep the dark pill visible on any app. The shadow must fit in PILL_ROOM. */
-.pill { --grow: 280ms cubic-bezier(.22, 1.12, .36, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; background: var(--bar-fill); box-shadow: 0 1px 5px var(--shade); transition: width var(--grow), height var(--grow), transform var(--quick) var(--ease); }
-.pill::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--bar-line); pointer-events: none; }
+/* No outline: the fill is darker than dark apps. The shadow must fit in PILL_ROOM. */
+.pill { --grow: 280ms cubic-bezier(.22, 1.12, .36, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; background: var(--bar-fill); box-shadow: 0 1px 6px #0006; transition: width var(--grow), height var(--grow), transform var(--quick) var(--ease); }
 .pill:not(.open):active { transform: scale(.96); }
 .pill-rest, .pill-row { transition: opacity var(--quick) ease-out; }
 .pill.open .pill-row { transition-delay: 60ms; }
@@ -318,7 +317,13 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 /* Older lines leave through a soft edge. */
 .pill-text.more { -webkit-mask-image: linear-gradient(transparent, black 20px); mask-image: linear-gradient(transparent, black 20px); }
 .pill-text p { width: max-content; font-size: 15px; line-height: 23px; overflow-wrap: anywhere; transition: transform var(--grow), opacity var(--calm); }
-.failed .pill-text p { font-size: var(--body); }
+.failed .pill-text p { font-size: var(--body); line-height: 20px; }
+/* A problem reads first; its two actions follow on the right. */
+.failed .pill-row { gap: 0; }
+.failed .pill-record { order: 1; margin-left: auto; background: none; }
+.failed .pill-dismiss { order: 2; background: none; }
+.failed .pill-record + .pill-middle + .pill-dismiss { margin-left: 0; }
+.failed .pill-record:hover, .failed .pill-dismiss:hover { background: var(--lift); }
 .live-words { font-style: italic; }
 .live-words span { animation: word 180ms ease-out; }
 @keyframes word { from { opacity: 0; } }
@@ -339,11 +344,11 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .pill-record i { width: 10px; height: 10px; border-radius: 5px; background: currentColor; }
 .recording .pill-record i { border-radius: 3px; }
 .pill-record.symbol i, .pill-record:not(.symbol) .icon { opacity: 0; filter: blur(2.4px); transform: scale(.42); }
-/* While Riplet works, rings run out from the dot. */
+/* While Riplet works, soft waves run out from the dot. */
 .working .pill-record i { transform: scale(.6); }
-.working .pill-record::before, .working .pill-record::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; animation: ripple 1.4s ease-out infinite; }
+.working .pill-record::before, .working .pill-record::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--accent); opacity: 0; animation: ripple 1.4s ease-out infinite; }
 .working .pill-record::after { animation-delay: -.7s; }
-@keyframes ripple { from { opacity: .9; transform: scale(.25); } to { opacity: 0; transform: scale(1); } }
+@keyframes ripple { from { opacity: .45; transform: scale(.25); } to { opacity: 0; transform: scale(1); } }
 .pill-close { color: var(--ink-3); background: var(--lift); }
 .pill-close:hover { color: var(--ink); background: color-mix(in srgb, var(--lift) 85%, var(--ink)); }
 .pill-record:active, .pill-close:active { transform: scale(.92); }
@@ -359,8 +364,10 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 @keyframes note { from { opacity: 0; transform: translateY(4px); } }
 /* The wave is wider than this small pill and would push the word aside. */
 .done .pill-wave { display: none; }
-.done .pill-note { padding-left: 20px; color: var(--ink); }
-.pill.compact.done .pill-note { padding-left: 24px; }
+.done .pill-row, .pill.compact.done .pill-row { justify-content: center; gap: 6px; padding: 0 var(--s1) 0 0; }
+.done .pill-middle { position: static; }
+.done .pill-record { width: 16px; height: 16px; background: none; }
+.done .pill-note { color: var(--ink); font-weight: 600; }
 .pill-time { margin-left: auto; color: var(--ink-3); font-size: var(--small); font-variant-numeric: tabular-nums; }
 .pill-time + .pill-dismiss { margin-left: 0; }
 .pill-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
