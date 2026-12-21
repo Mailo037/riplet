@@ -299,16 +299,16 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 /* On the way back to rest the buttons already belong to another state, so they leave at once. */
 .pill:not(.open) .pill-row { transition: none; }
 .pill-rest, .pill-rest-start { position: absolute; inset: 0; width: 100%; }
-.pill-rest-translate { position: absolute; right: 4px; top: 50%; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-2); background: var(--lift); font-size: 12px; font-weight: 600; opacity: 0; visibility: hidden; transform: translateY(-50%) scale(.85); transition: opacity var(--quick), visibility 0s linear var(--quick), transform var(--calm) var(--ease), background var(--quick), color var(--quick); }
-.pill-rest-translate:hover { color: var(--ink); background: color-mix(in srgb, var(--lift) 85%, var(--ink)); }
-.pill.compact .pill-rest-translate { width: 22px; height: 22px; right: 3px; font-size: 11px; }
+.pill-rest-translate { position: absolute; right: 6px; top: 50%; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); font-weight: 600; opacity: 0; visibility: hidden; transform: translateY(-50%) scale(.85); transition: opacity var(--quick), visibility 0s linear var(--quick), transform var(--calm) var(--ease), background var(--quick), color var(--quick); }
+.pill-rest-translate:hover { color: var(--ink); background: var(--lift); }
+.pill.compact .pill-rest-translate { width: 22px; height: 22px; right: 5px; font-size: 12px; }
 .pill.open .pill-rest, .pill:not(.open) .pill-row, .pill:not(.open) .pill-text { opacity: 0; }
 .pill-dots, .pill-speak { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; transition: opacity var(--quick) ease-out, transform var(--calm) var(--ease), visibility 0s linear; }
 .pill-dots { gap: var(--s1); }
 .pill-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink-2); }
 .pill.compact:not(:hover) .pill-dots { opacity: 0; visibility: hidden; }
 .pill-speak { gap: var(--s2); padding-right: var(--s1); font-weight: 600; opacity: 0; visibility: hidden; transform: scale(.85); }
-.pill-speak.beside { right: 32px; padding-right: 0; }
+.pill.compact .pill-speak { gap: 6px; font-size: 13px; }
 .pill-speak .icon { color: var(--accent); }
 .pill:not(.open):hover .pill-dots { opacity: 0; transform: scale(1.5); }
 .pill:not(.open):hover .pill-speak { opacity: 1; visibility: visible; transform: none; }

@@ -6,10 +6,9 @@ import { Icon } from './ui/Icon';
 import { loudness } from './ui/base';
 
 const REST = { width: 64, height: 24 };
-const REST_HOVER = { width: 104, height: 36 };
+const REST_HOVER = { width: 96, height: 36, translate: 28 };
 const REST_COMPACT = { width: 48, height: 14 };
-const REST_HOVER_COMPACT = { width: 92, height: 28 };
-const TRANSLATE_WIDTH = 32;
+const REST_HOVER_COMPACT = { width: 80, height: 28, translate: 26 };
 // The text has two widths only, so the lines stay still while you speak.
 const NORMAL = { row: 44, minWidth: 284, textWidth: 364, side: 20, top: 14, lines: 4, bars: 19, noteWidth: 284, done: { width: 88, height: 36 } };
 const COMPACT = { row: 36, minWidth: 172, textWidth: 260, side: 12, top: 8, lines: 2, bars: 9, noteWidth: 196, done: { width: 76, height: 28 } };
@@ -159,11 +158,13 @@ export function Overlay() {
   const textWidth = failure ? PROBLEM.textWidth : layout.textWidth;
   const shown = text ? Math.min(box.height, failure ? PROBLEM.line * NORMAL.lines : LINE * layout.lines) : 0;
   const wide = !!text && box.width + layout.side * 2 > layout.minWidth;
-  const rest = compact ? (hover ? REST_HOVER_COMPACT : REST_COMPACT) : (hover ? REST_HOVER : REST);
+  const wake = compact ? REST_HOVER_COMPACT : REST_HOVER;
+  const beside = translation !== 'off' ? wake.translate : 0;
+  const rest = hover ? { width: wake.width + beside, height: wake.height } : compact ? REST_COMPACT : REST;
   const size = failure ? { width: side + box.width + (canRetry ? PROBLEM.actions : 44), height: Math.max(NORMAL.row, shown + PROBLEM.padding) }
     : done ? layout.done
     : open ? { width: wide ? layout.textWidth + layout.side * 2 : working && !starting ? layout.noteWidth : layout.minWidth, height: layout.row + (shown ? shown + layout.top : 0) }
-    : { width: rest.width + (hover && translation !== 'off' ? TRANSLATE_WIDTH : 0), height: rest.height };
+    : rest;
 
   // Only the pill takes clicks; the rest of its window lets them through.
   const last = useRef({ width: 0, height: 0 });
@@ -227,7 +228,7 @@ export function Overlay() {
       <div className="pill-rest" inert={open}>
         <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? 'Review dictation' : 'Start dictation'} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void toggle()}>
           <span className="pill-dots" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</span>
-          <span className={`pill-speak ${translation !== 'off' ? 'beside' : ''}`}><Icon name={snapshot?.review ? 'text' : 'mic'} size={16} />{snapshot?.review ? 'Review' : 'Speak'}</span>
+          <span className="pill-speak" style={{ right: beside }}><Icon name={snapshot?.review ? 'text' : 'mic'} size={compact ? 14 : 16} />{snapshot?.review ? 'Review' : 'Speak'}</span>
         </button>
         {translation !== 'off' && <button type="button" className="pill-rest-translate" aria-label={`Translate to ${translation === 'de' ? 'German' : 'English'}`} title={`Translate to ${translation === 'de' ? 'German' : 'English'}`} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void translate()}>{translation === 'de' ? 'De' : 'En'}</button>}
       </div>
