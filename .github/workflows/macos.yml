@@ -1,8 +1,6 @@
-name: macOS
+name: macOS tests
 on:
   pull_request:
-  push:
-    branches: [claude/project-thread-d2lfuf]
 
 permissions:
   contents: read
