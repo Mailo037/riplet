@@ -105,12 +105,17 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build the packages
         run: npm run tauri -- build --ci --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+      # An artifact keeps the folders of its files, but the publish job looks for all files in one.
+      - name: Put both packages into one folder
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p src-tauri/target/linux-release
+          cp "src-tauri/target/release/bundle/deb/Riplet_${VERSION}_amd64.deb" "src-tauri/target/release/bundle/appimage/Riplet_${VERSION}_amd64.AppImage" src-tauri/target/linux-release/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-linux
-          path: |
-            src-tauri/target/release/bundle/deb/Riplet_${{ needs.version.outputs.version }}_amd64.deb
-            src-tauri/target/release/bundle/appimage/Riplet_${{ needs.version.outputs.version }}_amd64.AppImage
+          path: src-tauri/target/linux-release/*
           if-no-files-found: error
           retention-days: 7
 
