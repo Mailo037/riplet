@@ -23,6 +23,9 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 uuid = { version = "1", features = ["v4"] }
 tungstenite = "0.28"
 sha2 = "0.10"
+tar = "0.4"
+flate2 = "1"
+arboard = "3"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
@@ -30,7 +33,6 @@ windows = { version = "0.62", features = ["Win32_UI_Accessibility", "Win32_Syste
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Globalization", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Security", "Win32_Security_Credentials", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Memory", "Win32_System_DataExchange", "Win32_UI_Controls_Dialogs", "Win32_System_Ole"] }
 windows-core = "0.62"
 webview2-com = "0.39"
-arboard = "3"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

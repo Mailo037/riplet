@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 
 use crate::storage::Settings;
 use crate::model_config::{engine, speech_engine, SpeechKind};
-use crate::{audio, process::ProcessTree};
+use crate::{
+    audio,
+    platform::{self, ProcessTree},
+};
 
 pub(crate) fn readiness_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
@@ -29,14 +32,7 @@ impl Runtime {
         if cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let mut child = command
-            .stdin(Stdio::null())
-            .spawn()
+        let mut child = platform::spawn(command.stdin(Stdio::null()))
             .map_err(|e| format!("Could not start local model runtime: {e}"))?;
         match ProcessTree::attach(&child) {
             Ok(tree) => Ok(Self(child, tree)),

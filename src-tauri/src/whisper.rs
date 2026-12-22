@@ -12,31 +12,31 @@ use crate::audio::{self, AudioFeed};
 use crate::downloader::{self, ModelKind, ModelSpec};
 use crate::model_config::{CatalogModel, SpeechKind};
 use crate::storage::Settings;
-use crate::{inference, languages, model_config};
+use crate::{engines, inference, languages, model_config};
 
-const VERSION: &str = "1.9.2-riplet1";
-const BINARY: &str = "whisper-cli.exe";
-/// Built by `.github/workflows/afrikaans.yml` with graphics card support.
-const ENGINE: ModelSpec = ModelSpec {
-    name: "whisper-vulkan-x64.zip",
-    url: "https://github.com/Mailo037/riplet/releases/download/afrikaans-1/whisper-vulkan-x64.zip",
-    size: 19_610_648,
-    sha256: "c69886f3b6d393e3d173ecec91a5b30e571506444cb24ad29a8a5735482713df",
-};
+/// The engine for one system, see `platform::WHISPER`.
+pub struct EnginePackage {
+    pub version: &'static str,
+    pub binary: &'static str,
+    pub archive: ModelSpec,
+}
+
+static ENGINE: Option<EnginePackage> = crate::platform::WHISPER;
 
 struct Installed {
     binary: PathBuf,
     model: PathBuf,
 }
 
-fn engine_directory(data: &Path) -> PathBuf {
-    data.join("runtimes").join("whisper").join(VERSION)
+fn engine_directory(data: &Path, engine: &EnginePackage) -> PathBuf {
+    data.join("runtimes").join("whisper").join(engine.version)
 }
 
 /// The marker is written last, so a stopped setup is never mistaken for a finished one.
-fn engine_ready(directory: &Path) -> bool {
-    fs::read_to_string(directory.join("installed.txt")).is_ok_and(|hash| hash == ENGINE.sha256)
-        && directory.join(BINARY).is_file()
+fn engine_ready(directory: &Path, engine: &EnginePackage) -> bool {
+    fs::read_to_string(directory.join("installed.txt"))
+        .is_ok_and(|hash| hash == engine.archive.sha256)
+        && directory.join(engine.binary).is_file()
 }
 
 /// The Whisper model for these settings: the selected one, or the extra download for a language.
@@ -54,10 +54,11 @@ pub fn selected(settings: &Settings) -> Option<PathBuf> {
 }
 
 fn find(data: &Path, model: &Path) -> Option<Installed> {
-    let directory = engine_directory(data);
+    let engine = ENGINE.as_ref()?;
+    let directory = engine_directory(data, engine);
     // A download gets its final name only after its checksum matched.
-    (model.is_file() && engine_ready(&directory)).then(|| Installed {
-        binary: directory.join(BINARY),
+    (model.is_file() && engine_ready(&directory, engine)).then(|| Installed {
+        binary: directory.join(engine.binary),
         model: model.to_owned(),
     })
 }
@@ -68,7 +69,10 @@ pub fn installed(data: &Path, model: &CatalogModel) -> bool {
 }
 
 /// Keeps only the program and its libraries, and ignores folders in the archive.
-fn unpack(archive: &Path, directory: &Path) -> Result<(), String> {
+fn unpack(archive: &Path, directory: &Path, binary: &str) -> Result<(), String> {
+    if archive.extension().is_some_and(|end| end == "gz") {
+        return engines::unpack(archive, directory, binary);
+    }
     let failed = |error: String| format!("Could not unpack the speech engine: {error}");
     let file = fs::File::open(archive).map_err(|e| failed(e.to_string()))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| failed(e.to_string()))?;
@@ -86,7 +90,7 @@ fn unpack(archive: &Path, directory: &Path) -> Result<(), String> {
                 .iter()
                 .any(|start| name.starts_with(start));
         // Licences travel with the program.
-        if name != BINARY && !library && !name.ends_with(".txt") {
+        if name != binary && !library && !name.ends_with(".txt") {
             continue;
         }
         let mut target =
@@ -104,21 +108,24 @@ pub fn install(
     model: Option<&str>,
     cancelled: &AtomicBool,
 ) -> Result<PathBuf, String> {
-    let directory = engine_directory(data);
-    if !engine_ready(&directory) {
+    let engine = ENGINE
+        .as_ref()
+        .ok_or("This model needs an engine that Riplet does not have for your system yet.")?;
+    let directory = engine_directory(data, engine);
+    if !engine_ready(&directory, engine) {
         let folder = data.join("runtimes").join("whisper");
         let archive =
-            downloader::download_file(ModelKind::Whisper, &ENGINE, &folder, cancelled, app)?;
-        unpack(&archive, &directory)?;
-        self_test(&directory, cancelled)?;
-        fs::write(directory.join("installed.txt"), ENGINE.sha256).map_err(|e| e.to_string())?;
+            downloader::download_file(ModelKind::Whisper, &engine.archive, &folder, cancelled, app)?;
+        unpack(&archive, &directory, engine.binary)?;
+        self_test(&directory, engine.binary, cancelled)?;
+        fs::write(directory.join("installed.txt"), engine.archive.sha256).map_err(|e| e.to_string())?;
         let _ = fs::remove_file(archive);
     }
     downloader::download(kind, model, &data.join("models"), cancelled, app)
 }
 
-fn self_test(directory: &Path, cancelled: &AtomicBool) -> Result<(), String> {
-    let mut command = Command::new(directory.join(BINARY));
+fn self_test(directory: &Path, binary: &str, cancelled: &AtomicBool) -> Result<(), String> {
+    let mut command = Command::new(directory.join(binary));
     command.arg("--help").current_dir(directory);
     match inference::execute(&mut command, cancelled) {
         // The help can go to the error stream, which leaves the output empty.
@@ -272,7 +279,7 @@ mod tests {
         }
         zip.finish().unwrap();
         let target = temp.path().join("a").join("b");
-        unpack(&archive, &target).unwrap();
+        unpack(&archive, &target, "whisper-cli.exe").unwrap();
         let mut names: Vec<_> = fs::read_dir(&target)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -294,9 +301,10 @@ mod tests {
     #[test]
     fn an_unfinished_setup_does_not_count_as_installed() {
         let temp = tempfile::tempdir().unwrap();
-        let directory = engine_directory(temp.path());
+        let Some(engine) = &ENGINE else { return };
+        let directory = engine_directory(temp.path(), engine);
         fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join(BINARY), b"x").unwrap();
+        fs::write(directory.join(engine.binary), b"x").unwrap();
         let model = model_config::catalog_model("whisper", None).unwrap();
         fs::create_dir_all(temp.path().join("models")).unwrap();
         fs::File::create(temp.path().join("models").join(model.file))
@@ -304,7 +312,7 @@ mod tests {
             .set_len(model.size)
             .unwrap();
         assert!(!installed(temp.path(), model));
-        fs::write(directory.join("installed.txt"), ENGINE.sha256).unwrap();
+        fs::write(directory.join("installed.txt"), engine.archive.sha256).unwrap();
         assert!(installed(temp.path(), model));
     }
 
@@ -326,7 +334,7 @@ mod tests {
 
     /// RIPLET_TEST_WHISPER is a folder with the archive, the model and an Afrikaans speech.wav.
     #[test]
-    #[ignore = "requires Windows, the engine archive, the model and a sample WAV in RIPLET_TEST_WHISPER"]
+    #[ignore = "requires the engine archive, the model and a sample WAV in RIPLET_TEST_WHISPER"]
     fn afrikaans_with_the_real_engine() {
         let source = PathBuf::from(std::env::var_os("RIPLET_TEST_WHISPER").unwrap());
         let cancelled = AtomicBool::new(false);
@@ -335,10 +343,11 @@ mod tests {
             .prefix("Jürgen Ż ")
             .tempdir()
             .unwrap();
-        let directory = engine_directory(temp.path());
-        unpack(&source.join(ENGINE.name), &directory).unwrap();
-        self_test(&directory, &cancelled).unwrap();
-        fs::write(directory.join("installed.txt"), ENGINE.sha256).unwrap();
+        let Some(engine) = &ENGINE else { return };
+        let directory = engine_directory(temp.path(), engine);
+        unpack(&source.join(engine.archive.name), &directory, engine.binary).unwrap();
+        self_test(&directory, engine.binary, &cancelled).unwrap();
+        fs::write(directory.join("installed.txt"), engine.archive.sha256).unwrap();
         let model = model_config::catalog_model("whisper", None).unwrap();
         fs::create_dir_all(temp.path().join("models")).unwrap();
         fs::copy(
