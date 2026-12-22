@@ -74,8 +74,16 @@ def main():
     camera = threading.Thread(target=film)
     camera.start()
     try:
-        adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-        wait_for("Start")
+        for attempt in range(5):
+            adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+            try:
+                wait_for("Start", seconds=25)
+                break
+            except RuntimeError:
+                # Now and then a web view that opens right after the boot never tells what it shows.
+                if attempt == 4:
+                    raise
+                adb("shell", "am", "force-stop", APP)
         time.sleep(1)
         picture("1-welcome")
         tap("Start")
@@ -84,7 +92,7 @@ def main():
         tap("Download .*")
         time.sleep(15)
         picture("3-downloading")
-        wait_for("All set", seconds=1200)
+        wait_for("All set", seconds=600)
         picture("4-ready")
         tap("Continue")
         wait_for("Test")
