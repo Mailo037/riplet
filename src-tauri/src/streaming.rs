@@ -578,7 +578,7 @@ fn acquire_server(
             "4",
             "--asr.backend.threads",
             // A phone needs more of its slower cores to keep up with the voice.
-            if cfg!(mobile) { "4" } else { "2" },
+            if crate::platform::PHONE { "4" } else { "2" },
         ]);
     }
     runtime.select_device(&mut command);

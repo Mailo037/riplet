@@ -643,7 +643,6 @@ export default {
   'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet darf das Mikrofon nicht nutzen. Erlaube es in den Einstellungen deines Handys.',
   'Version {version} is ready to download.': 'Version {version} steht zum Laden bereit.',
   'Open Riplet': 'Riplet öffnen',
-  // Phone
 } satisfies Record<string, Entry>;
 
 export const sayings: Sayings = {

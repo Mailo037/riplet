@@ -185,7 +185,7 @@ pub const CATALOG: &[CatalogModel] = &[
 pub fn data_directory() -> Option<std::path::PathBuf> {
     let base = crate::platform::data_home()?;
     // On Android every app has a folder of its own.
-    Some(if cfg!(mobile) { base } else { base.join("app.riplet.desktop") })
+    Some(if crate::platform::PHONE { base } else { base.join("app.riplet.desktop") })
 }
 
 /// Look up a catalog model; `None` selects the default model for `kind`.
@@ -287,7 +287,6 @@ impl Engine {
 }
 
 pub fn engine(configured: &str, kind: &str) -> Engine {
-    #[cfg(target_os = "android")]
     if let Some(engine) = crate::platform::bundled_engine(kind) {
         return engine;
     }

@@ -48,6 +48,15 @@ pub struct Permissions {
     pub microphone: Permission,
 }
 
+/// A phone has one window, and its engines come with the app.
+pub const PHONE: bool = cfg!(mobile);
+
+/// The engine that comes with the app, if there is one.
+#[cfg(desktop)]
+pub fn bundled_engine(_kind: &str) -> Option<crate::model_config::Engine> {
+    None
+}
+
 /// What the dictation shortcut asks for. The number is the window that gets the text.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(mobile, allow(dead_code))]

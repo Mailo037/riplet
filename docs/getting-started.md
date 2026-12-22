@@ -17,6 +17,14 @@ The introduction then asks for two permissions. **Microphone** lets Riplet hear 
 
 The shortcut is **⌃ control + ⌘ command**. Riplet lives in the menu bar near the clock.
 
+## Install on Android
+
+You need a phone from about 2019 or newer with Android 9 or newer, 6 GB of memory and 2 GB of free space. Download the `.apk` file from the [latest release](https://github.com/Mailo037/riplet/releases/latest) and open it. Android asks once whether your browser may install apps.
+
+On a phone Riplet is a keyboard. The introduction opens the right settings for you: turn on **Riplet**, then choose it. After that, tap the orange button in any app and speak. Tap again when you are done. The key on the left goes back to your other keyboard.
+
+New versions: **Settings → General → Check for updates** opens the download. Your history and models stay.
+
 ## Set up
 
 You’ll need a microphone and an internet connection for the initial downloads. If you’re starting from source, follow the [Windows build instructions](development.md) to launch Riplet.

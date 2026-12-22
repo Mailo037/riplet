@@ -1,6 +1,6 @@
 # Developing Riplet
 
-Riplet uses Tauri 2, Rust, React, and plain CSS. It runs on Windows and on Macs with Apple silicon from the same code.
+Riplet uses Tauri 2, Rust, React, and plain CSS. It runs on Windows, on Macs with Apple silicon and on Android from the same code.
 
 ## Run on Windows
 
@@ -20,6 +20,24 @@ Install Node.js with npm, Rust and the Xcode command line tools. Then run `npm c
 The app is signed without a certificate (`signingIdentity: "-"`). macOS ties permissions to that signature, so every new build has to be allowed again under **Privacy & Security → Accessibility**. An Apple Developer ID and notarization would solve this and the warning at the first start.
 
 The [macOS workflow](../.github/workflows/macos.yml) runs the Rust tests, installs the real engines, builds the app and starts it. GitHub’s Macs cannot run models on Metal, so try a dictation on a real Mac.
+
+## Build for Android
+
+You need Node.js, Rust, Java 21, CMake, Ninja and the Android SDK, with `ANDROID_HOME` set. `scripts/android-tools.sh` adds the rest and names the folder for `NDK_HOME`. Then:
+
+```sh
+npm ci
+scripts/package-android.sh
+```
+
+The app is `src-tauri/target/android-release/Riplet_<version>_android.apk`, signed for tests.
+
+- The pages, the Rust core, the models and the engines are the same as on a computer. `src/phone.css` adapts the layout, `src-tauri/src/platform/android` answers what differs, and `src-tauri/gen/android` holds the small Kotlin part.
+- Riplet types as a keyboard. `Keyboard.kt` shows `src/Keyboard.tsx` in a web view, and `src/keyboardBridge.ts` takes the place of Tauri there. The keyboard page comes from the built app, so it stays empty with `tauri android dev`.
+- `scripts/android-engines.sh` builds NeMo-Speech.cpp for Android and downloads llama.cpp. Both are programs that are named like libraries, because Android only starts programs from the library folder of an app.
+- There is no Scratchpad, pill, shortcut, voice editing, translation or Whisper engine on Android yet, so Afrikaans does not work there.
+- The [Android workflow](../.github/workflows/android.yml) builds the app and uses it once in an emulator, with real models. It keeps pictures and a video.
+- Releases are signed with the secret `ANDROID_SIGNING_KEY` of the environment `release`: a PKCS12 file as Base64, with the password `riplet`. Phones refuse an update with another key, so keep a copy. Without the secret a release has no Android app.
 
 ## Build and test
 

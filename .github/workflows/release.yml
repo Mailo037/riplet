@@ -86,8 +86,31 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: scripts/android-tools.sh
+      # The publish job signs it. Only that one can read the key.
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" RIPLET_ANDROID_UNSIGNED=1 scripts/package-android.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-android
+          path: src-tauri/target/android-release/Riplet_${{ needs.version.outputs.version }}_android.apk
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: [version, windows, macos]
+    needs: [version, windows, macos, android]
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 20
@@ -118,6 +141,25 @@ jobs:
           node scripts/update-manifest.mjs --list | while read -r name; do
             ./node_modules/.bin/tauri signer sign --app-version "$VERSION" "files/$name" < /dev/null
           done
+
+      # Android only installs an update that has the same signature as the app on the phone.
+      - name: Sign the Android app
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          apk="files/Riplet_${VERSION}_android.apk"
+          if [ -z "$ANDROID_SIGNING_KEY" ]; then
+            echo '::warning::The secret ANDROID_SIGNING_KEY is missing. This release has no Android app.'
+            rm "$apk"
+            exit
+          fi
+          key="$RUNNER_TEMP/android.p12"
+          trap 'rm -f "$key"' EXIT
+          base64 --decode <<< "$ANDROID_SIGNING_KEY" > "$key"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-pass pass:riplet "$apk"
+          "$tools/apksigner" verify "$apk"
+          rm -f "$apk.idsig"
 
       - name: Verify the signatures and write the update manifest
         run: node scripts/update-manifest.mjs files

@@ -577,7 +577,7 @@ async fn install_local_runtimes(
             platform::install_engines(cpu_only.unwrap_or(false), cancelled).map_err(|error| {
                 eprintln!("Engine setup: {error}");
                 // On a phone there is no download that could fail.
-                if error == "Cancelled" || cfg!(mobile) {
+                if error == "Cancelled" || platform::PHONE {
                     error
                 } else {
                     "Engine setup failed. Check your connection or try CPU only.".into()

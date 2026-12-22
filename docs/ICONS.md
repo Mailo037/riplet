@@ -10,6 +10,7 @@
 | Navigation | `clock`, `book`, `note`, `popout`, `sliders`, `sidebar` |
 | History and dictionary | `search`, `text`, `copy`, `pencil`, `arrow`, `trash` |
 | Settings | `chip`, `sun`, `download`, `windows`, `chevron` |
+| Phone keyboard | `keyboard`, `backspace`, `enter` |
 | Window | `pin`, `pinned`, `minimize`, `maximize`, `restore`, `close` |
 
 Use the same action and label in a row and its menu. Recording changes from `mic` to `stop`, playback from `play` to `stop`. Reserve `pause` for audio that can resume. Copy changes briefly to `check`. The topmost switch and pinned notes use `pin` and `pinned`. A maximized window offers `restore`.
