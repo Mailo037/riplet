@@ -2,14 +2,13 @@
 dictation. Leaves pictures, a video and the texts in a folder.
 
 Usage: python3 scripts/test-android.py <app.apk> <speech.wav> <output folder>
-The emulator has to use the speech as its microphone, see .github/workflows/android.yml.
+The microphone of the emulator has to hear the sound output "voice", see .github/workflows/android.yml.
 """
 import re
 import subprocess
 import sys
 import threading
 import time
-import wave
 from pathlib import Path
 
 APK, SPEECH, OUT = sys.argv[1], sys.argv[2], Path(sys.argv[3])
@@ -65,10 +64,7 @@ def tap(*wanted, seconds=60):
 
 
 def speak():
-    # The microphone starts over at the beginning of the file, which ends in silence.
-    adb("emu", "avd", "rewindaudio")
-    with wave.open(SPEECH) as file:
-        time.sleep(file.getnframes() / file.getframerate() + 0.5)
+    subprocess.run(["paplay", "--device=voice", SPEECH], check=True)
 
 
 def main():

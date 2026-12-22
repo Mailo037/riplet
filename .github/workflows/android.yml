@@ -65,17 +65,21 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
-          # The emulator takes this file as its microphone.
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng pulseaudio pulseaudio-utils xvfb libxkbcommon-x11-0 libxcb-cursor0 > /dev/null
           espeak-ng -v en-us -s 145 -w speech.wav 'Hello Anna. I will be about ten minutes late today. Please order me a coffee.'
-          ffmpeg -loglevel error -i speech.wav -af apad=pad_dur=120 -ar 44100 -ac 2 -bitexact qemu_in.wav
+          # The microphone of the emulator hears what is played on "voice", but not its own sounds.
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=voice
+          pactl load-module module-null-sink sink_name=speaker
+          pactl set-default-sink speaker && pactl set-default-source voice.monitor
           tools=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)
           "$tools/sdkmanager" --install emulator platform-tools 'system-images;android-35;google_apis;x86_64' > /dev/null
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name phone --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
           echo 'disk.dataPartition.size=8G' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          QEMU_AUDIO_DRV=wav nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot \
+          # Without a window the emulator has no sound, so it gets a virtual screen.
+          QEMU_AUDIO_DRV=pa nohup xvfb-run -a "$ANDROID_HOME/emulator/emulator" -avd phone -allow-host-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 6144 -cores 4 > emulator.log 2>&1 &
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done; sleep 20'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
