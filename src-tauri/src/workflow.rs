@@ -557,14 +557,13 @@ pub(super) async fn rewrite_text(
         REWRITE_CANCELLED.store(false, Ordering::Release);
         streaming::release_warm_server();
         let result = (|| {
-            LlamaServer::start(&settings, &REWRITE_CANCELLED)?.rewrite(
-                &text,
-                &REWRITE_CANCELLED,
-                |chunk| match &language {
-                    Some(language) => prompt::translate_into(chunk, language),
-                    None => prompt::edit(chunk, prompt::IMPROVE),
-                },
-            )
+            let mut server = LlamaServer::acquire(&settings, &REWRITE_CANCELLED)?;
+            let result = server.rewrite(&text, &REWRITE_CANCELLED, |chunk| match &language {
+                Some(language) => prompt::translate_into(chunk, language),
+                None => prompt::edit(chunk, prompt::IMPROVE),
+            })?;
+            server.release(settings.warm_minutes);
+            Ok(result)
         })();
         manager.worker_running.store(false, Ordering::Release);
         result

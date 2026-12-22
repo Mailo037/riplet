@@ -59,7 +59,7 @@ CPU speed depends on load. GPU support is in beta. The hardware probe checks dev
 
 Set the same stable version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml. Run npm install --package-lock-only and npm run test:native to refresh both lockfiles. Run npm run build and commit the tested source before tagging it.
 
-Push main and a matching stable tag such as `v0.1.1`. The [Windows release workflow](https://github.com/Mailo037/riplet/actions/workflows/release.yml) runs the native tests, builds the Windows x64 installer, signs it, verifies the signature and publishes the installer, its signature and latest.json together. Only tag pushes publish. Use **Run workflow** on main to test the full build and signing process without publishing.
+Push main and a matching stable tag such as `v0.1.1`. The [Windows release workflow](https://github.com/Mailo037/riplet/actions/workflows/release.yml) runs the native tests, builds the Windows x64 installer, signs it, verifies the signature and publishes the installer, its signature and latest.json together. The tag can also come from a release made on GitHub: mark it as a **pre-release**, and the workflow adds the files and then makes it the latest release. Until then the updater keeps offering the previous version. Only tag pushes publish. Use **Run workflow** on main to test the full build and signing process without publishing.
 
 The GitHub environment `release` allows main and v-prefixed tags. Its `TAURI_SIGNING_PRIVATE_KEY` secret is passed only to the signing step on a temporary Windows runner. Keep a secure offline backup of the original key. Existing installations trust the matching public key in the Tauri configuration. Updater signatures are separate from Windows Authenticode.
 

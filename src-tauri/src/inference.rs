@@ -609,7 +609,7 @@ fn by_paragraph(
 
 impl LlamaServer {
     pub fn rewrite(
-        mut self,
+        &mut self,
         text: &str,
         cancelled: &AtomicBool,
         make_prompt: impl Fn(&str) -> String,
