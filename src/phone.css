@@ -1,6 +1,6 @@
 /* The same pages on a phone: the sidebar becomes a bar at the bottom, and rows may take two lines. */
 [data-platform='android'] {
-  --above-safe: env(safe-area-inset-top, 0px); --below-safe: env(safe-area-inset-bottom, 0px);
+  --above-safe: max(env(safe-area-inset-top, 0px), var(--bar-above, 0px)); --below-safe: max(env(safe-area-inset-bottom, 0px), var(--bar-below, 0px));
   --control: 40px; --row: 52px; --body: 15px;
   -webkit-tap-highlight-color: transparent;
 }

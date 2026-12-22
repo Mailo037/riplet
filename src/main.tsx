@@ -10,7 +10,7 @@ import { api, desktopAvailable } from './ipc';
 import { Overlay } from './Overlay';
 import { Scratchpad } from './Scratchpad';
 import { Keyboard } from './Keyboard';
-import { isMac, platform } from './platform';
+import { followBars, isMac, onPhone, platform } from './platform';
 import { useStickyTooltips } from './stickyTooltips';
 import { LayersProvider } from './ui/layers';
 import './tokens.css';
@@ -22,6 +22,7 @@ const view = window.location.hash.slice(2);
 const bar = view === 'overlay' || view === 'keyboard';
 document.documentElement.dataset.platform = platform;
 if (bar) document.documentElement.dataset.view = view;
+else if (onPhone) followBars();
 // The small bar and the keyboard are always dark, so they can be seen on any app.
 if (bar) document.documentElement.dataset.theme = 'dark';
 else applyTheme();

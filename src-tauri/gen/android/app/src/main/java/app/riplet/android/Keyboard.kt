@@ -51,6 +51,8 @@ class Keyboard : InputMethodService() {
         val web = WebView(this)
         page = web
         web.setBackgroundColor(Color.TRANSPARENT)
+        // It shows up once it is dark. Before that it would flash.
+        web.alpha = 0f
         web.settings.javaScriptEnabled = true
         web.isVerticalScrollBarEnabled = false
         web.webViewClient = Files
@@ -143,6 +145,10 @@ class Keyboard : InputMethodService() {
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+        override fun onPageFinished(view: WebView, url: String) {
+            view.alpha = 1f
+        }
     }
 
     companion object {

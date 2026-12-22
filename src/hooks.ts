@@ -459,7 +459,8 @@ export function useWelcome(store: SettingsStore) {
   useEffect(() => {
     if (open !== null || checkedVersion < 0) return;
     if (!ready) setOpen(false);
-    else if (ready.speech) finish();
+    // On a phone it also turns on the keyboard, so there it comes back until its end.
+    else if (ready.speech && !onPhone) finish();
     else setOpen(true);
   }, [open, ready, checkedVersion, finish]);
   return { open, start, show: (step: number) => { setStart(step); setOpen(true); }, finish };

@@ -11,6 +11,16 @@ export const onPhone = platform === 'android';
 // These ask the person before Riplet may type into other apps.
 export const asksToType = isMac || onPhone;
 
+// The bars of the phone cover the edges of the page. `MainActivity.kt` measures them.
+export function followBars() {
+  const app = window as { RipletBars?: { get: () => string }; ripletBars?: (sizes: number[]) => void };
+  app.ripletBars = ([above, below]) => {
+    document.documentElement.style.setProperty('--bar-above', `${above}px`);
+    document.documentElement.style.setProperty('--bar-below', `${below}px`);
+  };
+  app.ripletBars(JSON.parse(app.RipletBars?.get() ?? '[0, 0]') as number[]);
+}
+
 // Riplet stores shortcuts the way Windows writes them. Everything visible goes through here.
 const macKeys: Record<string, [sign: string, name: string]> = {
   Ctrl: ['⌃', 'control'], Alt: ['⌥', 'option'], Shift: ['⇧', 'shift'], Win: ['⌘', 'command'],
