@@ -260,7 +260,29 @@ export function Overlay() {
     return () => { void subscription.then((stop) => stop?.()); };
   }, []);
 
-  // Windows moves the pill until the button is released and it has slid to its new place.
+  // Only macOS sends this. Its web view knows clicks, but not a pointer that just rests on the pill.
+  const openMenu = useRef(menuOpen);
+  openMenu.current = menuOpen;
+  useEffect(() => {
+    if (!desktopAvailable) return;
+    let under: Element | null = null;
+    const subscription = api.onOverlayPointer((place) => {
+      const found = place && document.elementFromPoint(...place);
+      const button = found?.closest('button') ?? null;
+      if (button !== under) {
+        under?.classList.remove('hover');
+        button?.classList.add('hover');
+        under = button;
+      }
+      setHover(!!found?.closest('.pill'));
+      if (!openMenu.current) return;
+      if (found?.closest('.overlay-context-menu')) cancelMenuClose();
+      else if (!place) scheduleMenuClose();
+    }).catch(() => undefined);
+    return () => { void subscription.then((stop) => stop?.()); };
+  }, []);
+
+  // The system moves the pill until the button is released and it has slid to its new place.
   // The turned pill and the upright one look the same there, so swapping them must not be animated.
   async function drag() {
     dragged.current = true;

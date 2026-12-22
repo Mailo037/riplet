@@ -97,8 +97,14 @@ impl AudioBuffer {
     }
 }
 
+/// macOS keeps a callback in here that is not marked for use on several threads. Riplet only
+/// moves the stream and drops it once, always behind the lock of the recording.
+struct Microphone(#[allow(dead_code)] Stream);
+#[cfg(target_os = "macos")]
+unsafe impl Send for Microphone {}
+
 pub struct Capture {
-    stream: Stream,
+    stream: Microphone,
     feed: AudioFeed,
     error: Arc<Mutex<Option<String>>>,
     // Keep playback ducking alive for exactly the lifetime of a recording.
@@ -261,7 +267,7 @@ impl Capture {
             .play()
             .map_err(|e| format!("Could not start the microphone: {e}"))?;
         Ok(Self {
-            stream,
+            stream: Microphone(stream),
             feed,
             error,
             duck,

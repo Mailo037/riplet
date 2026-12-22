@@ -1,20 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { howToWords, Keys } from './HowTo';
-import { useMicrophone, type Dictation, type ModelDownloads, type SettingsStore } from './hooks';
+import { useMicrophone, useTypingAllowed, type Dictation, type ModelDownloads, type SettingsStore } from './hooks';
 import { t, translate } from './i18n';
-import { desktopAvailable, type Settings } from './ipc';
+import { api, desktopAvailable, errorMessage, type Settings } from './ipc';
 import { languageOptions } from './languages';
 import { phaseDetails } from './phase';
+import { isMac } from './platform';
 import { setupAction, type Setup } from './Setup';
 import { Button, Select, Wave } from './ui/base';
 import './onboarding.css';
 
-const steps = [
+const allSteps = [
   { id: 'welcome', image: 'home-forest' },
   { id: 'download', image: 'card-moss' },
   { id: 'microphone', image: 'card-stones' },
+  { id: 'access', image: 'card-moss' },
   { id: 'try', image: 'dictionary-canopy' },
 ] as const;
+// Only macOS asks before an app may type into other apps.
+const steps = allSteps.filter(({ id }) => id !== 'access' || isMac);
 
 // Every step reports how far it is, from 0 to 1. The photo is blurred until then.
 type StepProps = { onClear: (clear: number) => void; next: () => void };
@@ -62,6 +66,20 @@ function MicrophoneStep({ settings, store, onClear, next }: StepProps & { settin
         onChange={(value) => { reset(); void store.save('microphone', value || null); }} />
       <Select label={t('Language')} disabled={testing || !settings} value={settings?.language ?? 'auto'} options={languageOptions(false)}
         onChange={(value) => void store.save('language', value)} />
+    </div>
+  </Stage>;
+}
+
+// The switch looks like the one in System Settings and turns on together with it.
+function AccessStep({ onClear, next }: StepProps) {
+  const allowed = useTypingAllowed(true) === true;
+  const [error, setError] = useState('');
+  useEffect(() => { onClear(allowed ? 1 : 0); }, [onClear, allowed]);
+  const ask = () => { api.askPermission('accessibility').catch((cause: unknown) => setError(errorMessage(cause))); };
+  return <Stage title={allowed ? t('Riplet can type') : t('Let Riplet type')} error={error}
+    action={<Button kind="main" onClick={allowed ? next : ask}>{allowed ? t('Continue') : t('Allow')}</Button>}>
+    <div className="stage-access" aria-hidden="true">
+      <img src="/icon.svg" width={32} height={32} alt="" /><span>Riplet</span><span className="toggle" data-on={allowed}><span /></span>
     </div>
   </Stage>;
 }
@@ -130,6 +148,7 @@ export function Onboarding({ dictation, store, downloads, setup, start, onFinish
       <div className="onboarding-stage" key={step}>
         {step === 'download' && <DownloadStep setup={setup} downloads={downloads} onClear={setClear} next={next} />}
         {step === 'microphone' && <MicrophoneStep settings={store.settings} store={store} onClear={setClear} next={next} />}
+        {step === 'access' && <AccessStep onClear={setClear} next={next} />}
         {step === 'try' && <TryStep settings={store.settings} setup={setup} dictation={dictation} onClear={setClear} back={() => go(1)} onFinish={onFinish} />}
       </div>
       <footer className="onboarding-footer">

@@ -67,6 +67,28 @@ export function useHistoryVersion() {
 }
 
 // Keep the bar in sync without starting the main window's model checks.
+// The person gives a permission in System Settings, not here, so look until it is there.
+export function useTypingAllowed(watch: boolean) {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!desktopAvailable) { setAllowed(true); return; }
+    if (!watch) return;
+    let active = true;
+    let timer = 0;
+    const look = () => {
+      api.getPermissions().then(({ accessibility }) => {
+        if (!active) return;
+        setAllowed(accessibility === 'granted');
+        if (accessibility !== 'granted') timer = window.setTimeout(look, 1000);
+      }).catch(() => { /* Riplet says so when it cannot type. */ });
+    };
+    look();
+    window.addEventListener('focus', look);
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener('focus', look); };
+  }, [watch]);
+  return allowed;
+}
+
 export function useOverlaySettings() {
   const [settings, setSettings] = useState<Settings | null>(null);
   useEffect(() => {

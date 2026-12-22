@@ -6,6 +6,8 @@ mod languages;
 mod model_config;
 mod phase;
 mod pieces;
+#[cfg(target_os = "macos")]
+mod platform { pub mod macos; }
 mod process;
 mod prompt;
 mod remote;

@@ -2,7 +2,7 @@
 // The mark: a flat microphone with a fine light edge for depth.
 // Dark mode: silver on black. Light mode: black on white.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -57,12 +57,16 @@ const small = { line: 92, edge: 8, zoom: 1.12 };
 
 const out = 'src-tauri/icons';
 const temp = mkdtempSync(join(tmpdir(), 'riplet-icons-'));
-function png(size, theme = 'dark') {
-  const source = join(temp, `${size}.svg`);
-  writeFileSync(source, svg(drawing(theme, size <= 32 ? small : large)));
-  execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'icon', source, '-o', temp, '-p', String(size)], { stdio: 'pipe' });
+function convert(content, ...options) {
+  const source = join(temp, 'source.svg');
+  writeFileSync(source, svg(content));
+  execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'icon', source, '-o', temp, ...options], { stdio: 'pipe' });
+}
+function picture(size, content) {
+  convert(content, '-p', String(size));
   return readFileSync(join(temp, `${size}x${size}.png`));
 }
+const png = (size, theme = 'dark') => picture(size, drawing(theme, size <= 32 ? small : large));
 try {
   writeFileSync(`${out}/icon.svg`, svg(drawing('dark', large)));
   // One file for the interface; it picks the version that fits light or dark mode.
@@ -73,6 +77,10 @@ try {
   writeFileSync(`${out}/32x32.png`, png(32));
   writeFileSync(`${out}/128x128.png`, png(128));
   writeFileSync(`${out}/icon.png`, png(512));
+  // macOS expects free space around the tile, and colours the mark in the menu bar itself.
+  writeFileSync(`${out}/menubar.png`, picture(44, '<path d="M256 420A256 256 0 0 0 768 420M512 676V900" fill="none" stroke="#000" stroke-linecap="round" stroke-width="92"/><rect x="376" y="60" width="272" height="480" rx="136"/>'));
+  convert(`<g transform="translate(100 100) scale(.8047)">${drawing('dark', large)}</g>`);
+  copyFileSync(join(temp, 'icon.icns'), `${out}/icon.icns`);
 
   // 32 comes first because Tauri uses the first entry as the window icon.
   const sizes = [32, 16, 24, 48, 64, 128, 256];

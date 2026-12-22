@@ -1,0 +1,66 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Riplet",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 22 },
+        "devtools": false,
+        "width": 990,
+        "height": 710,
+        "minWidth": 760,
+        "minHeight": 560,
+        "backgroundColor": "#ececea"
+      },
+      {
+        "label": "overlay",
+        "create": false,
+        "title": "Riplet dictation",
+        "url": "index.html#/overlay",
+        "width": 840,
+        "height": 480,
+        "decorations": false,
+        "devtools": false,
+        "shadow": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "focus": false,
+        "focusable": false,
+        "acceptFirstMouse": true,
+        "visible": false,
+        "resizable": false,
+        "backgroundColor": "#00000000"
+      },
+      {
+        "label": "scratchpad",
+        "create": false,
+        "title": "Riplet scratchpad",
+        "url": "index.html#/scratchpad",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 14, "y": 22 },
+        "width": 440,
+        "height": 560,
+        "minWidth": 320,
+        "minHeight": 300,
+        "devtools": false,
+        "visible": false,
+        "backgroundColor": "#ececea"
+      }
+    ]
+  },
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "category": "Productivity",
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "signingIdentity": "-",
+      "entitlements": "macos/entitlements.plist"
+    }
+  }
+}

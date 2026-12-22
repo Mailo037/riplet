@@ -1,0 +1,47 @@
+name: macOS
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      # The native build expects the finished frontend in dist.
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build the app and the disk image
+        run: scripts/package-macos.sh --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+      - name: Check the package
+        run: |
+          app=src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Riplet.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$app/Contents/MacOS/whisper-cli" --help > /dev/null 2>&1
+          open "$app"
+          sleep 12
+          pgrep -x riplet
+          screencapture -x "$RUNNER_TEMP/riplet.png"
+          pkill -x riplet
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: riplet-macos
+          path: |
+            src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            ${{ runner.temp }}/riplet.png
+          retention-days: 14

@@ -4,9 +4,10 @@ import { demoHomeHistory } from '../demoData';
 import { howToWords, Keys } from '../HowTo';
 import { locale, t, translate } from '../i18n';
 import type { Setup } from '../Setup';
-import { useHistoryVersion, type Dictation, type SettingsStore } from '../hooks';
+import { useHistoryVersion, useTypingAllowed, type Dictation, type SettingsStore } from '../hooks';
 import { api, desktopAvailable, errorMessage, type HomeHistory } from '../ipc';
 import { phaseDetails } from '../phase';
+import { isMac } from '../platform';
 import { Button, Empty, Notice } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
 import { Icon } from '../ui/Icon';
@@ -43,6 +44,7 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
   const shortcut = store.settings?.shortcut ?? 'Ctrl+Win';
   const modelsReady = Boolean(store.engines && store.ready && !missing);
   const keys = <kbd aria-label={t('Global shortcut {shortcut}', { shortcut })}>{shortcut}</kbd>;
+  const canType = useTypingAllowed(isMac && modelsReady) !== false;
   const openSetup = <Button kind="main" onClick={() => setup.custom || (store.ready?.speech && !needsEngines) ? onOpen('models') : onSetup()}>{running ? t('Show progress') : t('Set up')}</Button>;
   const dictate = <Button kind="main" icon={recording ? 'stop' : 'mic'}
     onClick={() => void dictation.toggle()} disabled={blocked || (!recording && !!missing)}>
@@ -58,6 +60,7 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
     </div>
     <Notice danger message={dictation.error || (snapshot?.error && translate(snapshot.error)) || error || store.error} />
     <Notice message={!showCards && missing} action={openSetup} />
+    <Notice message={!canType && t('Riplet may not type in other apps yet.')} action={<Button kind="main" onClick={() => { api.askPermission('accessibility').catch((cause: unknown) => setError(errorMessage(cause))); }}>{t('Allow')}</Button>} />
 
     <FeatureCard show={showCards} onHide={onHideCards} image="/cards/home-forest.jpg"
       title={t('Capture ideas before they slip away.')}

@@ -284,7 +284,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .overlay-context-menu { position: absolute; z-index: 60; bottom: 40px; left: 50%; transform-origin: bottom center; width: max-content; min-width: 156px; max-width: calc(100vw - 16px); padding: 4px; font-size: 13px; border-radius: var(--radius); background: var(--lift); box-shadow: 0 8px 24px var(--shade); opacity: 0; visibility: hidden; transform: translateX(var(--shift, -50%)) scale(.97); transition: opacity var(--quick), transform var(--quick) var(--ease), visibility var(--quick); }
 .overlay-context-menu.on { opacity: 1; visibility: visible; transform: translateX(var(--shift, -50%)); }
 .overlay-context-menu button { width: 100%; min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 8px; white-space: nowrap; border-radius: var(--radius-in); text-align: left; transition: background var(--quick); }
-.overlay-context-menu button:hover, .overlay-context-menu button:focus { background: var(--surface); outline: 0; }
+.overlay-context-menu button:is(:hover, .hover), .overlay-context-menu button:focus { background: var(--surface); outline: 0; }
 .overlay-context-menu button:disabled { opacity: .5; }
 .overlay-context-menu svg { color: var(--ink-2); }
 .overlay-context-menu .danger { margin-top: 2px; color: var(--danger); }
@@ -306,7 +306,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .pill:not(.open) .pill-row { transition: none; }
 .pill-rest, .pill-rest-start { position: absolute; inset: 0; width: 100%; }
 .pill-rest-translate { position: absolute; right: 6px; top: 50%; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); font-weight: 600; opacity: 0; visibility: hidden; transform: translateY(-50%) scale(.85); transition: opacity var(--quick), visibility 0s linear var(--quick), transform var(--calm) var(--ease), background var(--quick), color var(--quick); }
-.pill-rest-translate:hover { color: var(--ink); background: var(--lift); }
+.pill-rest-translate:is(:hover, .hover) { color: var(--ink); background: var(--lift); }
 .pill.compact .pill-rest-translate { width: 22px; height: 22px; right: 5px; font-size: 12px; }
 .pill.open .pill-rest, .pill:not(.open) .pill-row, .pill:not(.open) .pill-text { opacity: 0; }
 .pill-dots, .pill-speak { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; transition: opacity var(--quick) ease-out, transform var(--calm) var(--ease), visibility 0s linear; }
@@ -329,7 +329,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .failed .pill-record { order: 1; margin-left: auto; background: none; }
 .failed .pill-dismiss { order: 2; background: none; }
 .failed .pill-record + .pill-middle + .pill-dismiss { margin-left: 0; }
-.failed .pill-record:hover, .failed .pill-dismiss:hover { background: var(--lift); }
+.failed .pill-record:is(:hover, .hover), .failed .pill-dismiss:is(:hover, .hover) { background: var(--lift); }
 .live-words { font-style: italic; }
 .live-words span { animation: word 180ms ease-out; }
 @keyframes word { from { opacity: 0; } }
@@ -347,9 +347,9 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 /* Orange fills the button only while the microphone is on. */
 .pill-record { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .recording .pill-record { color: var(--on-accent); background: var(--accent); }
-.recording .pill-record:hover { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); }
+.recording .pill-record:is(:hover, .hover) { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); }
 .paused .pill-record { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.paused .pill-record:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.paused .pill-record:is(:hover, .hover) { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .pill-record > * { grid-area: 1 / 1; transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), filter 240ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1), border-radius var(--calm) var(--ease); }
 .pill-record i { width: 10px; height: 10px; border-radius: 5px; background: currentColor; }
 .recording .pill-record i { border-radius: 3px; }
@@ -360,7 +360,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .working .pill-record::after { animation-delay: -.7s; }
 @keyframes ripple { from { opacity: .45; transform: scale(.25); } to { opacity: 0; transform: scale(1); } }
 .pill-close { color: var(--ink-3); background: var(--lift); }
-.pill-close:hover { color: var(--ink); background: color-mix(in srgb, var(--lift) 85%, var(--ink)); }
+.pill-close:is(:hover, .hover) { color: var(--ink); background: color-mix(in srgb, var(--lift) 85%, var(--ink)); }
 .pill-record:active, .pill-close:active { transform: scale(.92); }
 /* In the middle of the pill, not of the space that is left. */
 .pill-middle { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }

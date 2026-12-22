@@ -91,6 +91,10 @@ export interface Settings {
   text_server: ServerConnection;
 }
 
+// What macOS lets Riplet do. Other systems do not ask, so everything is granted there.
+export type Permission = 'open' | 'denied' | 'granted';
+export interface Permissions { accessibility: Permission; microphone: Permission }
+
 export interface ModelStatus {
   speech: boolean;
   text: boolean;
@@ -173,6 +177,10 @@ export const api = {
   setOverlayArea: (width: number, height: number) => invoke<void>('set_overlay_area', { width, height }),
   dragOverlay: () => invoke<Dock>('drag_overlay'),
   settleOverlay: () => invoke<void>('settle_overlay'),
+  // macOS does not tell a web view in the background where the pointer is, so Rust does.
+  onOverlayPointer: (callback: (place: [x: number, y: number] | null) => void) => listen<[number, number] | null>('overlay-pointer', ({ payload }) => callback(payload)),
+  getPermissions: () => invoke<Permissions>('get_permissions'),
+  askPermission: (permission: keyof Permissions) => invoke<void>('ask_permission', { permission }),
   onOverlayNear: (callback: (dock: Dock) => void) => listen<Dock>('overlay-near', ({ payload }) => callback(payload)),
   cancelDictation: () => invoke<void>('cancel_dictation'),
   copyText: (text: string) => invoke<void>('copy_text', { text }),
