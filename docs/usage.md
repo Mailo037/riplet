@@ -6,7 +6,7 @@ This guide names the keys of a Windows keyboard. On a Mac, **Win** is **⌘ comm
 
 ## Record in any app
 
-Place the cursor in your document. Press **Ctrl+Win** to start and again to finish. You can also use the small bar above the taskbar. The microphone on **Home** saves the result in History for you to copy.
+Place the cursor in your document. Press **Ctrl+Win** to start and again to finish. You can also use the small bar above the taskbar. The microphone on **Home** saves the result in History for you to copy. If you dictate again in the same window without typing in between, Riplet puts a space in front.
 
 In **Settings → Recording**, choose a microphone and language. **Auto-detect** recognizes every language in the list except Afrikaans. If words come out in another language or alphabet, choose yours instead. Accuracy differs: Italian, German, English and French work best, while Danish, Croatian and Estonian need more corrections.
 

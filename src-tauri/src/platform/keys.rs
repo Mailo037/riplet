@@ -1,6 +1,7 @@
 //! The dictation shortcut: holding, double taps and Escape. Every system only reports its key
 //! presses here, so the shortcut behaves the same everywhere.
 use super::{foreground_window, Action};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc::Sender, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -303,6 +304,28 @@ fn send(action: Option<Action>) {
     }
 }
 
+/// Counts the keys that go to other apps. Riplet's own typing never gets here.
+static TYPED: AtomicU64 = AtomicU64::new(0);
+/// Some systems only report the shortcut. Any other key shows that this one reports them all.
+static SEES_ALL: AtomicBool = AtomicBool::new(false);
+
+/// Changes with every key that may have changed a text or moved its cursor.
+/// `None` if this system does not tell.
+pub fn typed() -> Option<u64> {
+    SEES_ALL
+        .load(Ordering::Acquire)
+        .then(|| TYPED.load(Ordering::Acquire))
+}
+
+fn count(key: Key) {
+    if key == Key::Other {
+        SEES_ALL.store(true, Ordering::Release);
+    }
+    if matches!(key, Key::Other | Key::Space | Key::V | Key::T | Key::E) {
+        TYPED.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
 /// Every key press and release, in order. `is_down` tells what is held right now, so a release
 /// that got lost does not block the shortcut.
 pub fn handle(key: Key, down: bool, is_down: impl Fn(Key) -> bool) -> Reply {
@@ -314,6 +337,9 @@ pub fn handle(key: Key, down: bool, is_down: impl Fn(Key) -> bool) -> Reply {
     let swallow = keys.consumed == Some(key);
     if swallow && !down {
         keys.consumed = None;
+    }
+    if down && !swallow {
+        count(key);
     }
     Reply {
         swallow,

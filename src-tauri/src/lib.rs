@@ -15,6 +15,7 @@ mod retention;
 mod runtime;
 mod scratchpad;
 mod secrets;
+mod spacing;
 mod storage;
 mod streaming;
 mod whisper;

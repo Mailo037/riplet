@@ -6,6 +6,7 @@ mod keys;
 mod tray;
 #[cfg(target_os = "macos")]
 pub use tray::show_main;
+pub use keys::typed;
 pub use tray::{background_launch, install_tray, single_instance, translate_tray, tray_status};
 
 #[cfg(windows)]

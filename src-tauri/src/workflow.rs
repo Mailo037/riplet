@@ -127,7 +127,11 @@ fn insert_text(
         Some(label) => app
             .emit_to(label, "scratchpad-insert", text)
             .map_err(|e| e.to_string()),
-        None => platform::insert(target, text, method),
+        None => {
+            platform::insert(target, &spacing::before(target, text), method)?;
+            spacing::remember(target, text);
+            Ok(())
+        }
     }
 }
 
