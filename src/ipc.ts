@@ -147,8 +147,11 @@ export const isCancelled = (error: unknown) => /cancel/i.test(rawMessage(error))
 
 export const api = {
   checkForUpdates: () => check({ timeout: 20000 }),
-  installUpdate: (update: NonNullable<Awaited<ReturnType<typeof check>>>) =>
-    update.downloadAndInstall(undefined, { timeout: 300000 }),
+  // On Windows the installer closes Riplet, so the second step only runs elsewhere.
+  installUpdate: async (update: NonNullable<Awaited<ReturnType<typeof check>>>) => {
+    await update.downloadAndInstall(undefined, { timeout: 300000 });
+    await invoke<void>('restart_app');
+  },
   minimizeWindow: () => getCurrentWindow().minimize(),
   closeWindow: () => getCurrentWindow().close(),
   // The language of the app, already decided if the setting follows Windows.

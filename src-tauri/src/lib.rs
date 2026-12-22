@@ -752,6 +752,11 @@ async fn retry_recording(
 fn copy_text(text: String) -> Result<(), String> {
     platform::copy(&text)
 }
+/// After an update. The Windows installer does this by itself.
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    app.request_restart();
+}
 #[tauri::command]
 fn get_permissions() -> platform::Permissions {
     platform::permissions()
@@ -1641,6 +1646,7 @@ pub fn run() {
             list_recoverable_recordings,
             retry_recording,
             copy_text,
+            restart_app,
             get_permissions,
             ask_permission,
             list_microphones,
