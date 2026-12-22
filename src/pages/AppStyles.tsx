@@ -1,18 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import type { SettingsStore } from '../hooks';
+import { t, type Text } from '../i18n';
 import type { Settings } from '../ipc';
 import { Button, IconButton, Select } from '../ui/base';
 
 type StyleKind = Settings['app_styles'][string];
 
-const styleOptions: { value: StyleKind; label: string }[] = [
+const styleOptions: { value: StyleKind; label: Text }[] = [
   { value: 'default', label: 'Default' },
   { value: 'formal', label: 'Formal' },
   { value: 'chat', label: 'Chat' },
   { value: 'verbatim', label: 'Verbatim' },
 ];
 
-const styleHints: Record<StyleKind, string> = {
+const styleHints: Record<StyleKind, Text> = {
   default: 'Natural punctuation and cleanup',
   formal: 'Polished phrasing for email and documents',
   chat: 'Short, relaxed phrasing for messages',
@@ -22,6 +23,7 @@ const styleHints: Record<StyleKind, string> = {
 export function AppStyles({ settings, save }: { settings: Settings; save: SettingsStore['save'] }) {
   const [appName, setAppName] = useState('');
   const [style, setStyle] = useState<StyleKind>('formal');
+  const options = styleOptions.map((option) => ({ ...option, label: t(option.label) }));
   const entries = Object.entries(settings.app_styles ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
   async function add(event: FormEvent) {
@@ -44,19 +46,19 @@ export function AppStyles({ settings, save }: { settings: Settings; save: Settin
   }
 
   return (
-    <section aria-label="App styles">
-      <p className="settings-hint">App rules override Fast mode. All styles except Verbatim need a text model.</p>
+    <section aria-label={t('App styles')}>
+      <p className="settings-hint">{t('App rules override Fast mode. All styles except Verbatim need a text model.')}</p>
       <form className="tile app-style-form" onSubmit={(event) => void add(event)}>
         <input
           className="field"
-          aria-label="App name"
-          placeholder="App executable (e.g. slack.exe)"
+          aria-label={t('App name')}
+          placeholder={t('App executable (e.g. slack.exe)')}
           maxLength={120}
           value={appName}
           onChange={(event) => setAppName(event.target.value)}
         />
-        <Select label="Writing style" value={style} options={styleOptions} onChange={setStyle} />
-        <Button type="submit" kind="main" icon="plus" disabled={!appName.trim() || appName.trim().toLowerCase() === '.exe' || /[\\/]/.test(appName)}>Add</Button>
+        <Select label={t('Writing style')} value={style} options={options} onChange={setStyle} />
+        <Button type="submit" kind="main" icon="plus" disabled={!appName.trim() || appName.trim().toLowerCase() === '.exe' || /[\\/]/.test(appName)}>{t('Add')}</Button>
       </form>
       {entries.length > 0 ? (
         <div className="stack">
@@ -64,11 +66,11 @@ export function AppStyles({ settings, save }: { settings: Settings; save: Settin
             <div key={name} className="tile setting app-style-row">
               <div className="setting-text">
                 <span>{name}</span>
-                <small>{styleHints[current] ?? styleHints.default}</small>
+                <small>{t(styleHints[current] ?? styleHints.default)}</small>
               </div>
               <div className="app-style-controls">
-                <Select label={`Style for ${name}`} value={current} options={styleOptions} onChange={(next) => void update(name, next)} />
-                <IconButton icon="trash" label={`Remove ${name}`} onClick={() => void remove(name)} />
+                <Select label={t('Style for {name}', { name })} value={current} options={options} onChange={(next) => void update(name, next)} />
+                <IconButton icon="trash" label={t('Remove {name}', { name })} onClick={() => void remove(name)} />
               </div>
             </div>
           ))}
@@ -76,8 +78,8 @@ export function AppStyles({ settings, save }: { settings: Settings; save: Settin
       ) : (
         <div className="tile setting app-style-empty">
           <div className="setting-text">
-            <span>No app rules yet</span>
-            <small>Every app uses your default writing style until you add one.</small>
+            <span>{t('No app rules yet')}</span>
+            <small>{t('Every app uses your default writing style until you add one.')}</small>
           </div>
         </div>
       )}

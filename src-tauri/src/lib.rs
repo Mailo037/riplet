@@ -5,20 +5,24 @@ mod inference;
 mod languages;
 mod model_config;
 mod phase;
+mod pieces;
 mod process;
 mod prompt;
+mod remote;
 mod retention;
 mod runtime;
 mod scratchpad;
+mod secrets;
 mod storage;
 mod streaming;
 mod whisper;
 mod windows;
+mod words;
 mod workflow;
 
 use audio::Capture;
 use dock::Dock;
-use inference::{LlamaServer, NemoSpeech, SpeechEngine};
+use inference::{LlamaServer, NemoSpeech, SpeechEngine, TextEngine};
 use phase::Phase;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -37,6 +41,7 @@ struct Snapshot {
     mode: String,
     style: String,
     review: Option<workflow::Review>,
+    words: streaming::Words,
     #[serde(skip)]
     task: workflow::Task,
 }
@@ -51,6 +56,7 @@ impl Default for Snapshot {
             mode: "dictate".into(),
             style: String::new(),
             review: None,
+            words: Default::default(),
             task: workflow::Task::Dictate,
         }
     }
@@ -172,6 +178,7 @@ impl DictationManager {
             state.error = None;
             state.paused = false;
             state.review = None;
+            state.words = Default::default();
         }
         self.cancelled.store(false, Ordering::Release);
         *self.target.lock().map_err(|e| e.to_string())? = target;
@@ -200,12 +207,26 @@ impl DictationManager {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         let partial_manager = self.clone();
         let partial_app = app.clone();
+        let words_manager = self.clone();
+        let words_app = app.clone();
         let language = settings.language.clone();
         let mut saved = std::time::Instant::now();
         *self.speech.lock().map_err(|e| e.to_string())? = Some(streaming::SpeechStream::start(
             settings,
             feed,
             self.cancelled.clone(),
+            move |words| {
+                if words_manager.generation.load(Ordering::Acquire) != generation {
+                    return;
+                }
+                if let Ok(mut state) = words_manager.snapshot.lock() {
+                    if state.words == words {
+                        return;
+                    }
+                    state.words = words;
+                }
+                words_manager.publish(&words_app);
+            },
             move |text| {
                 if partial_manager.generation.load(Ordering::Acquire) != generation {
                     return;
@@ -432,26 +453,22 @@ async fn download_model(
     let worker = manager.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = (|| {
-            let directory = app
+            let data = app
                 .path()
                 .app_local_data_dir()
-                .map_err(|e| e.to_string())?
-                .join("models");
+                .map_err(|e| e.to_string())?;
+            let model = model.as_deref();
+            let file = model_config::catalog_model(&kind, model)?.file;
+            let cancelled = &worker.download_cancelled;
+            let path = if model_config::speech_engine(file) == model_config::SpeechKind::Whisper {
+                whisper::install(&app, &data, &kind, model, cancelled)?
+            } else {
+                downloader::download(&kind, model, &data.join("models"), cancelled, &app)?
+            };
+            // This one is only for some languages and does not replace the selected model.
             if kind == "whisper" {
-                let data = app
-                    .path()
-                    .app_local_data_dir()
-                    .map_err(|e| e.to_string())?;
-                whisper::install(&app, &data, &worker.download_cancelled)?;
                 return Ok(String::new());
             }
-            let path = downloader::download(
-                &kind,
-                model.as_deref(),
-                &directory,
-                &worker.download_cancelled,
-                &app,
-            )?;
             let _guard = worker.settings_lock.lock().map_err(|e| e.to_string())?;
             let mut settings = worker.storage.get_settings()?;
             match kind.as_str() {
@@ -769,6 +786,13 @@ fn get_model_status(
 fn get_settings(state: tauri::State<'_, Arc<DictationManager>>) -> Result<Settings, String> {
     state.storage.get_settings()
 }
+/// The web view always reports English, so the interface asks here.
+#[tauri::command]
+fn get_app_language(state: tauri::State<'_, Arc<DictationManager>>) -> Result<String, String> {
+    let settings = state.storage.get_settings()?;
+    Ok(words::resolve(&settings.app_language).into())
+}
+
 #[tauri::command]
 fn save_settings(
     app: tauri::AppHandle,
@@ -818,10 +842,16 @@ fn save_settings(
         || previous.text_model_path != settings.text_model_path
         || previous.asr_binary != settings.asr_binary
         || previous.llama_binary != settings.llama_binary
+        || previous.speech_server != settings.speech_server
+        || previous.text_server != settings.text_server
         || previous.fast_mode != settings.fast_mode
         || previous.warm_minutes != settings.warm_minutes
     {
         release_engines();
+    }
+    if previous.app_language != settings.app_language {
+        words::set_language(&settings.app_language);
+        windows::translate_tray(&app);
     }
     let _ = app.emit("settings-changed", ());
     if previous.history_days != settings.history_days || previous.audio_days != settings.audio_days
@@ -907,6 +937,8 @@ struct ModelOption {
     installed: bool,
     active: bool,
     recommended: bool,
+    /// Dictation languages, or nothing if it knows all of them.
+    languages: Option<&'static [&'static str]>,
 }
 
 #[tauri::command]
@@ -920,7 +952,6 @@ fn list_models(
         .app_local_data_dir()
         .map_err(|e| e.to_string())?;
     let directory = data.join("models");
-    let whisper = whisper::installed(&data);
     Ok(model_config::CATALOG
         .iter()
         .map(|model| {
@@ -937,13 +968,16 @@ fn list_models(
                 detail: model.detail,
                 size: model.size,
                 // Downloads are checksum-verified before they get their final name.
-                installed: if model.kind == "whisper" {
-                    whisper
+                installed: if model_config::speech_engine(model.file)
+                    == model_config::SpeechKind::Whisper
+                {
+                    whisper::installed(&data, model)
                 } else {
                     std::fs::metadata(&path)
                         .is_ok_and(|meta| meta.is_file() && meta.len() == model.size)
                 },
                 active: configured == Some(path_text.as_str()),
+                languages: model_config::speech_languages(model.file),
                 recommended: matches!(
                     model.id,
                     model_config::DEFAULT_SPEECH_MODEL_ID | model_config::DEFAULT_TEXT_MODEL_ID
@@ -1160,6 +1194,30 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
             visible = Some(show);
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
+/// For **Keep models loaded → Always**: the engines wait for the first dictation, not the other way round.
+fn keep_engines_ready(manager: &DictationManager) {
+    loop {
+        let idle = manager.snapshot.lock().is_ok_and(|snapshot| {
+            matches!(
+                snapshot.phase,
+                Phase::Idle | Phase::Completed | Phase::Cancelled | Phase::Error
+            )
+        });
+        let downloading = manager.download_in_progress.lock().is_ok_and(|on| *on);
+        if idle && !downloading && !manager.worker_running.load(Ordering::Acquire) {
+            if let Ok(settings) = manager.storage.get_settings() {
+                if settings.warm_minutes == storage::WARM_ALWAYS {
+                    streaming::keep_ready(&settings);
+                    if !settings.fast_mode {
+                        inference::keep_ready(&settings);
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(2));
     }
 }
 
@@ -1407,7 +1465,7 @@ async fn reprocess_history(
         let entries = manager.storage.list_dictionary()?;
         streaming::release_warm_server();
         let cancelled = AtomicBool::new(false);
-        let mut model = LlamaServer::acquire(&settings, &cancelled)?;
+        let mut model = TextEngine::acquire(&settings, &cancelled)?;
         let result = model.refine_long(&record.raw_transcript, &cancelled, |chunk| {
             prompt::build_prompt(chunk, &entries, &record.language)
         })?;
@@ -1506,6 +1564,7 @@ pub fn run() {
                 settings.voice_edit,
             )
             .map_err(std::io::Error::other)?;
+            words::set_language(&settings.app_language);
             windows::install_tray(app.handle())?;
             let manager = Arc::new(DictationManager {
                 controls: Mutex::new(()),
@@ -1557,6 +1616,8 @@ pub fn run() {
             let overlay_app = app.handle().clone();
             let overlay_manager = manager.clone();
             std::thread::spawn(move || watch_overlay(overlay_app, overlay_manager));
+            let engine_manager = manager.clone();
+            std::thread::spawn(move || keep_engines_ready(&engine_manager));
             let (sender, receiver) = std::sync::mpsc::channel();
             if let Err(error) = windows::start_hook(sender) {
                 eprintln!("Global shortcut unavailable: {error}");
@@ -1608,6 +1669,10 @@ pub fn run() {
             list_microphones,
             test_microphone,
             get_model_status,
+            get_app_language,
+            remote::connect_server,
+            remote::has_server_key,
+            remote::forget_server_key,
             get_runtime_status,
             install_local_runtimes,
             download_model,
@@ -1683,7 +1748,7 @@ mod local_model_tests {
             .join("app.riplet.desktop");
         let (speech, text) = model_config::bundled_models(&root.join("models")).unwrap();
         let settings = Settings {
-            speech_model_path: Some(speech),
+            speech_model_path: Some(std::env::var("RIPLET_TEST_SPEECH_MODEL").unwrap_or(speech)),
             text_model_path: Some(text),
             ..Settings::default()
         };
@@ -1700,6 +1765,7 @@ mod local_model_tests {
             settings.clone(),
             feed.clone(),
             stop.clone(),
+            move |words| println!("{words:?} {:?}", start.elapsed()),
             move |t| {
                 if first && !t.is_empty() {
                     println!("First words {:?}", start.elapsed());
@@ -1736,5 +1802,34 @@ mod local_model_tests {
         for term in ["Anna", "Donnerstag"] {
             assert!(raw.to_lowercase().contains(&term.to_lowercase()) && cleaned.contains(term));
         }
+    }
+
+    #[test]
+    #[ignore = "requires an installed engine and speech model"]
+    fn an_engine_that_is_kept_ready_listens_at_once() {
+        let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join("app.riplet.desktop");
+        let (speech, _) = model_config::bundled_models(&root.join("models")).unwrap();
+        let mut settings = Settings {
+            speech_model_path: Some(std::env::var("RIPLET_TEST_SPEECH_MODEL").unwrap_or(speech)),
+            ..Settings::default()
+        };
+        settings.preferences.warm_minutes = storage::WARM_ALWAYS;
+        streaming::keep_ready(&settings);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let start = std::time::Instant::now();
+        let stream = streaming::SpeechStream::start(
+            settings,
+            audio::AudioFeed::for_test(vec![0; 16_000], 16_000),
+            Arc::new(AtomicBool::new(false)),
+            move |_| {
+                let _ = sender.send(start.elapsed());
+            },
+            |_| {},
+        );
+        let live = receiver.recv().unwrap();
+        println!("Listening after {live:?}");
+        assert_eq!(stream.finish().unwrap(), "");
+        assert!(live < Duration::from_millis(300));
     }
 }

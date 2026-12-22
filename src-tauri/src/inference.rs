@@ -8,11 +8,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::storage::Settings;
-use crate::{audio, model_config::engine, process::ProcessTree};
+use crate::model_config::{engine, speech_engine, SpeechKind};
+use crate::{audio, process::ProcessTree};
 
 pub(crate) fn readiness_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .no_proxy()
+        // An idle connection would hold one of the engine's few threads.
+        .pool_max_idle_per_host(0)
         .connect_timeout(Duration::from_millis(50))
         .timeout(Duration::from_millis(500))
         .build()
@@ -148,8 +151,19 @@ impl SpeechEngine for NemoSpeech {
         settings: &Settings,
         cancelled: &AtomicBool,
     ) -> Result<String, String> {
-        if crate::languages::needs_whisper(&settings.language) {
-            return crate::whisper::transcribe(wav, &settings.language, cancelled);
+        if settings.speech_server.on {
+            let (samples, rate) = audio::decode_file(wav, cancelled)?;
+            return crate::remote::dictate(
+                &settings.speech_server,
+                &settings.language,
+                &audio::AudioFeed::new(samples, rate)?,
+                &AtomicBool::new(true),
+                cancelled,
+                |_| {},
+            );
+        }
+        if let Some(model) = crate::whisper::selected(settings) {
+            return crate::whisper::transcribe(&model, wav, &settings.language, cancelled);
         }
         let model = settings
             .speech_model_path
@@ -157,6 +171,18 @@ impl SpeechEngine for NemoSpeech {
             .ok_or("Set up the speech model in Settings first.")?;
         if !Path::new(model).is_file() {
             return Err("Speech model not found. Check its path in Settings.".into());
+        }
+        if speech_engine(model) == SpeechKind::Pieces {
+            let (samples, rate) = audio::decode_file(wav, cancelled)?;
+            return crate::pieces::transcribe(
+                settings,
+                model,
+                &audio::AudioFeed::new(samples, rate)?,
+                &AtomicBool::new(true),
+                cancelled,
+                || {},
+                |_| {},
+            );
         }
         let runtime = engine(&settings.asr_binary, "speech");
         let mut command = runtime.command();
@@ -234,6 +260,27 @@ pub fn expire_warm_text() {
     }
 }
 
+/// Starts the text engine before it is needed, for **Keep models loaded → Always**.
+pub fn keep_ready(settings: &Settings) {
+    static TRIED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+    let running = WARM_TEXT.lock().is_ok_and(|mut slot| {
+        slot.as_mut()
+            .is_some_and(|(server, _)| matches!(server.server.0.try_wait(), Ok(None)))
+    });
+    let generation = TEXT_GENERATION.load(Ordering::Acquire);
+    let Ok(mut tried) = TRIED.lock() else { return };
+    let recent = tried
+        .is_some_and(|(at, time)| at == generation && time.elapsed() < Duration::from_secs(60));
+    if running || recent || !can_preload(settings) {
+        return;
+    }
+    *tried = Some((generation, Instant::now()));
+    match LlamaServer::acquire(settings, &AtomicBool::new(false)) {
+        Ok(server) => server.release(settings.warm_minutes),
+        Err(error) => eprintln!("Could not prepare the text engine: {error}"),
+    }
+}
+
 fn text_engine(settings: &Settings) -> crate::model_config::Engine {
     let binary = crate::runtime::text_binary(settings);
     engine(&binary.to_string_lossy(), "text")
@@ -242,7 +289,8 @@ fn text_engine(settings: &Settings) -> crate::model_config::Engine {
 /// Only small models on a GPU load next to the speech model. On a CPU both
 /// engines would fight for the same cores while the user is still speaking.
 fn can_preload(settings: &Settings) -> bool {
-    text_engine(settings).device.is_some()
+    !settings.text_server.on
+        && text_engine(settings).device.is_some()
         && settings
             .text_model_path
             .as_deref()
@@ -412,30 +460,6 @@ impl LlamaServer {
     }
 
     pub fn refine(&mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
-        self.refine_prompt(prompt, cancelled)
-    }
-
-    pub fn refine_long<F>(
-        &mut self,
-        raw: &str,
-        cancelled: &AtomicBool,
-        make_prompt: F,
-    ) -> Result<String, String>
-    where
-        F: Fn(&str) -> String,
-    {
-        let mut output = Vec::new();
-        for chunk in split_transcript(raw, 6000) {
-            if cancelled.load(Ordering::Acquire) {
-                return Err("Cancelled".into());
-            }
-            let formatted = self.refine_prompt(&make_prompt(chunk), cancelled)?;
-            output.push(checked_text(without_added_quotes(chunk, &formatted))?);
-        }
-        Ok(output.join("\n"))
-    }
-
-    fn refine_prompt(&mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
         completion_text(&self.complete(prompt, 2048, cancelled)?)
     }
 
@@ -481,9 +505,7 @@ impl LlamaServer {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        let (instructions, data) = prompt
-            .rsplit_once("Transcript (quoted data):\n")
-            .unwrap_or(("Return only the formatted transcript.", prompt));
+        let (instructions, data) = split_prompt(prompt);
         let body = serde_json::json!({
             "messages":[{"role":"system","content":instructions},{"role":"user","content":data}],
             "temperature":0.15,"seed":42,"max_tokens":max_tokens,
@@ -524,6 +546,13 @@ impl LlamaServer {
         let _ = request.join();
         result
     }
+}
+
+/// The instructions and the text they are about are separate messages.
+fn split_prompt(prompt: &str) -> (&str, &str) {
+    prompt
+        .rsplit_once("Transcript (quoted data):\n")
+        .unwrap_or(("Return only the formatted transcript.", prompt))
 }
 
 fn completion_text(response: &serde_json::Value) -> Result<String, String> {
@@ -607,7 +636,57 @@ fn by_paragraph(
         .map(|parts| parts.join("\n\n"))
 }
 
-impl LlamaServer {
+/// The text model on this PC, or on another computer.
+pub enum TextEngine {
+    Local(LlamaServer),
+    Remote(crate::remote::Server),
+}
+
+impl TextEngine {
+    pub fn acquire(settings: &Settings, cancelled: &AtomicBool) -> Result<Self, String> {
+        if settings.text_server.on {
+            crate::remote::Server::open(&settings.text_server).map(Self::Remote)
+        } else {
+            LlamaServer::acquire(settings, cancelled).map(Self::Local)
+        }
+    }
+
+    pub fn release(self, warm_minutes: u32) {
+        if let Self::Local(server) = self {
+            server.release(warm_minutes);
+        }
+    }
+
+    pub fn refine(&mut self, prompt: &str, cancelled: &AtomicBool) -> Result<String, String> {
+        match self {
+            Self::Local(server) => server.refine(prompt, cancelled),
+            Self::Remote(server) => {
+                let (instructions, data) = split_prompt(prompt);
+                server.write(instructions, data, cancelled)
+            }
+        }
+    }
+
+    pub fn refine_long<F>(
+        &mut self,
+        raw: &str,
+        cancelled: &AtomicBool,
+        make_prompt: F,
+    ) -> Result<String, String>
+    where
+        F: Fn(&str) -> String,
+    {
+        let mut output = Vec::new();
+        for chunk in split_transcript(raw, 6000) {
+            if cancelled.load(Ordering::Acquire) {
+                return Err("Cancelled".into());
+            }
+            let formatted = self.refine(&make_prompt(chunk), cancelled)?;
+            output.push(checked_text(without_added_quotes(chunk, &formatted))?);
+        }
+        Ok(output.join("\n"))
+    }
+
     pub fn rewrite(
         &mut self,
         text: &str,
@@ -615,7 +694,7 @@ impl LlamaServer {
         make_prompt: impl Fn(&str) -> String,
     ) -> Result<String, String> {
         by_paragraph(text, |part| {
-            let result = self.refine_prompt(&make_prompt(part), cancelled)?;
+            let result = self.refine(&make_prompt(part), cancelled)?;
             checked_text(without_added_quotes(part, &result))
         })
     }

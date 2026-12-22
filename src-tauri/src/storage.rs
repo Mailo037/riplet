@@ -6,6 +6,9 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+/// A year. The engines also start together with Riplet.
+pub const WARM_ALWAYS: u32 = 525_600;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -26,6 +29,11 @@ pub struct Preferences {
     pub voice_edit: bool,
     pub learn_corrections: bool,
     pub app_styles: std::collections::BTreeMap<String, String>,
+    /// The language of the interface: `system` or one of `words::CODES`.
+    pub app_language: String,
+    /// Models on another computer instead of the local ones.
+    pub speech_server: crate::remote::Connection,
+    pub text_server: crate::remote::Connection,
 }
 
 impl Default for Preferences {
@@ -47,6 +55,9 @@ impl Default for Preferences {
             voice_edit: false,
             learn_corrections: false,
             app_styles: Default::default(),
+            app_language: "system".into(),
+            speech_server: Default::default(),
+            text_server: Default::default(),
         }
     }
 }
@@ -69,7 +80,8 @@ impl Preferences {
             || !matches!(self.paste_method.as_str(), "direct" | "clipboard")
             || !matches!(self.translation.as_str(), "off" | "en" | "de")
             || crate::dock::Dock::parse(&self.overlay_dock).is_none()
-            || !matches!(self.warm_minutes, 0 | 2 | 5 | 10)
+            || !crate::words::supported(&self.app_language)
+            || !matches!(self.warm_minutes, 0 | 2 | 5 | 10 | WARM_ALWAYS)
             || [self.history_days, self.audio_days]
                 .iter()
                 .any(|d| !matches!(d, 0 | 1 | 7 | 30 | 90))
@@ -81,7 +93,8 @@ impl Preferences {
         {
             return Err("Choose valid dictation settings.".into());
         }
-        Ok(())
+        self.speech_server.validate()?;
+        self.text_server.validate()
     }
 }
 
@@ -314,7 +327,8 @@ impl Storage {
     }
 
     /// Populate a fresh development database so the interface is useful before the first recording.
-    /// Release builds do not call this method.
+    /// Release builds do not contain this method.
+    #[cfg(debug_assertions)]
     pub fn seed_demo_data(&self) -> Result<(), String> {
         let connection = self.connection()?;
         let history_count: i64 = connection

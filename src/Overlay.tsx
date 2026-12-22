@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDictation, useOverlaySettings, useSettings } from './hooks';
+import { t, translate as translateMessage } from './i18n';
 import { api, desktopAvailable, errorMessage, type Dock, type Snapshot } from './ipc';
 import { phaseDetails } from './phase';
+import { AFTER_HINT, LOADING_HINT, useSaying } from './sayings';
 import { Icon } from './ui/Icon';
 import { loudness } from './ui/base';
 
@@ -24,6 +26,8 @@ const EDGE = 8;
 const LINE = 23;
 const PROBLEM = { textWidth: 308, line: 20, padding: 24, actions: 72 };
 const GROW_MS = 280;
+// A quick start needs no message.
+const LOADING_HINT_MS = 700;
 const VOICE_THRESHOLD = 0.18;
 const WAVE_HEIGHT = 24;
 const DOT = 3;
@@ -123,6 +127,7 @@ export function Overlay() {
   const { preview, compact, dock, setDock } = useOverlaySettings();
   const settings = useSettings(0);
   const translation = settings.settings?.translation ?? 'off';
+  const translateTo = translation === 'de' ? t('Translate to German') : t('Translate to English');
   const layout = compact ? COMPACT : NORMAL;
   const [failed, setFailed] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Snapshot | null>(null);
@@ -142,14 +147,14 @@ export function Overlay() {
   }, []);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const measure = useRef<HTMLParagraphElement>(null);
-  const { mode, label } = phaseDetails(snapshot);
+  const { mode, step, label } = phaseDetails(snapshot);
   const recording = mode === 'recording';
   const paused = recording && !!snapshot?.paused;
   const working = mode === 'processing';
   const active = recording || working;
   const starting = snapshot?.phase === 'starting';
 
-  const problem = failed || error || snapshot?.error || null;
+  const problem = failed || error || (snapshot?.error && translateMessage(snapshot.error)) || null;
   const canRetry = !!problem && (!snapshot?.mode || snapshot.mode === 'dictate');
   const finished = snapshot?.phase === 'completed' && !snapshot.review;
   // A result or a problem stays for a moment, then the pill goes back to rest.
@@ -169,8 +174,18 @@ export function Overlay() {
   const upright = atSide && !failure;
   const done = open && !active && !failure;
   // The words stay while you pause and while they are cleaned up. Once typed, only a short "Done" is left.
-  const text = failure ?? (active && preview ? snapshot?.final_text || snapshot?.raw_transcript || '' : '');
-  const note = paused ? 'Paused' : working && !starting ? label : done ? 'Done' : '';
+  const spoken = active && preview ? snapshot?.final_text || snapshot?.raw_transcript || '' : '';
+  // Without words the pill looks broken, so it says why there are none yet.
+  const loading = recording && preview && !spoken && snapshot?.words === 'loading';
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setSlow(true), LOADING_HINT_MS);
+    return () => { window.clearTimeout(timer); setSlow(false); };
+  }, [loading]);
+  const hint = useSaying(!recording || !preview || paused || spoken ? '' : snapshot?.words === 'after' ? AFTER_HINT : loading && slow ? LOADING_HINT : '', false);
+  const text = failure ?? (spoken || hint);
+  const note = useSaying(paused ? 'Paused' : working && !starting ? step : done ? 'Done' : '', true);
   useLayoutEffect(() => {
     const element = measure.current;
     if (!element) return;
@@ -273,7 +288,7 @@ export function Overlay() {
     try { await api.translateDictationHere(); }
     catch (cause) { setFailed(errorMessage(cause)); }
   }
-  const copy = useMemo(() => <>{lastWords(text).map(({ word, id }) => <span key={id}>{word} </span>)}{!failure && recording && !paused && <i className="caret" />}</>, [text, failure, recording, paused]);
+  const copy = useMemo(() => <>{lastWords(text).map(({ word, id }) => <span key={hint ? `hint-${id}` : id}>{word} </span>)}{!failure && !hint && recording && !paused && <i className="caret" />}</>, [text, hint, failure, recording, paused]);
 
   const finishMenuAction = (action: () => void) => { setMenuOpen(false); action(); };
   const cancelMenuClose = () => window.clearTimeout(menuCloseTimer.current);
@@ -294,33 +309,33 @@ export function Overlay() {
     onClickCapture={(event) => { if (dragged.current) { event.preventDefault(); event.stopPropagation(); } }}
     onContextMenuCapture={(event) => { event.preventDefault(); event.stopPropagation(); if (dragging) return; cancelMenuClose(); setMenuOpen(true); }}>
     <div ref={menuRef} className={`overlay-context-menu ${menuOpen ? 'on' : ''}`} role="menu" onPointerDown={(event) => event.stopPropagation()} onPointerEnter={cancelMenuClose} onPointerLeave={scheduleMenuClose}>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void toggle())}><Icon name={recording ? 'stop' : 'mic'} size={14} /><span>{recording ? 'Stop dictation' : 'Start dictation'}</span></button>
-      {translation !== 'off' && <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void translate())}><Icon name="text" size={14} /><span>Translate to {translation === 'de' ? 'German' : 'English'}</span></button>}
-      <button type="button" role="menuitemradio" aria-checked={compact} onClick={() => finishMenuAction(() => { void settings.save('compact_overlay', !compact); })}><Icon name="sidebar" size={14} /><span>Compact bar</span><span className="overlay-menu-check">{compact && <Icon name="check" size={14} />}</span></button>
-      <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { void api.minimizeWindow(); })}><Icon name="minimize" size={14} /><span>Minimize</span></button>
-      <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { void api.closeWindow(); })}><Icon name="close" size={14} /><span>Close Riplet</span></button>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void toggle())}><Icon name={recording ? 'stop' : 'mic'} size={14} /><span>{recording ? t('Stop dictation') : t('Start dictation')}</span></button>
+      {translation !== 'off' && <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void translate())}><Icon name="text" size={14} /><span>{translateTo}</span></button>}
+      <button type="button" role="menuitemradio" aria-checked={compact} onClick={() => finishMenuAction(() => { void settings.save('compact_overlay', !compact); })}><Icon name="sidebar" size={14} /><span>{t('Compact bar')}</span><span className="overlay-menu-check">{compact && <Icon name="check" size={14} />}</span></button>
+      <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { void api.minimizeWindow(); })}><Icon name="minimize" size={14} /><span>{t('Minimize')}</span></button>
+      <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { void api.closeWindow(); })}><Icon name="close" size={14} /><span>{t('Close Riplet')}</span></button>
     </div>
-    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''} ${upright ? 'upright' : ''} ${awake ? 'awake' : ''} ${dragging ? 'dragging' : ''} ${near && isSide(near) !== atSide ? 'turned' : ''} ${settling ? 'settling' : ''}`} style={size} aria-label="Dictation"
+    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''} ${upright ? 'upright' : ''} ${awake ? 'awake' : ''} ${dragging ? 'dragging' : ''} ${near && isSide(near) !== atSide ? 'turned' : ''} ${settling ? 'settling' : ''}`} style={size} aria-label={t('Dictation')}
       onPointerEnter={() => setHover(true)} onPointerMove={() => setHover(!dragging)} onPointerLeave={() => setHover(false)}>
       <div className="pill-rest" inert={open}>
-        <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? 'Review dictation' : 'Start dictation'} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void toggle()}>
+        <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? t('Review dictation') : t('Start dictation')} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void toggle()}>
           <span className="pill-dots" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</span>
-          <span className="pill-speak" style={atSide ? { bottom: beside } : { right: beside }}><Icon name={snapshot?.review ? 'text' : 'mic'} size={compact ? 14 : 16} />{!atSide && (snapshot?.review ? 'Review' : 'Speak')}</span>
+          <span className="pill-speak" style={atSide ? { bottom: beside } : { right: beside }}><Icon name={snapshot?.review ? 'text' : 'mic'} size={compact ? 14 : 16} />{!atSide && (snapshot?.review ? t('Review') : t('Speak'))}</span>
         </button>
-        {translation !== 'off' && <button type="button" className="pill-rest-translate" aria-label={`Translate to ${translation === 'de' ? 'German' : 'English'}`} title={`Translate to ${translation === 'de' ? 'German' : 'English'}`} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void translate()}>{translation === 'de' ? 'De' : 'En'}</button>}
+        {translation !== 'off' && <button type="button" className="pill-rest-translate" aria-label={translateTo} title={translateTo} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void translate()}>{translation === 'de' ? 'De' : 'En'}</button>}
       </div>
-      <div className={`pill-text ${box.height > shown ? 'more' : ''}`} style={{ height: shown, top: failure || upright ? (size.height - shown) / 2 : layout.top, left: side }} aria-hidden="true">
-        <p ref={measure} className={failure ? '' : 'live-words'} style={{ maxWidth: textWidth, transform: `translateY(${shown - box.height}px)` }}>{copy}</p>
+      <div className={`pill-text ${box.height > shown ? 'more' : ''}`} style={{ height: shown, top: failure || upright ? (size.height - shown) / 2 : dock.startsWith('top') ? layout.row : layout.top, left: side }} aria-hidden="true">
+        <p ref={measure} className={failure ? '' : hint ? 'pill-hint' : 'live-words'} style={{ maxWidth: textWidth, transform: `translateY(${shown - box.height}px)` }}>{copy}</p>
       </div>
       <div className="pill-row" style={upright ? { width: done ? size.width : layout.row } : { height: failure || done ? size.height : layout.row }} inert={!open}>
-        {(!failure || canRetry) && <button type="button" className={`pill-record ${active ? '' : 'symbol'}`} aria-label={recording ? 'Stop' : failure ? 'Try again' : working ? 'Working' : 'Done'} disabled={busy || !(recording || failure)} onClick={() => void toggle()}><i /><Icon name={failure ? 'redo' : 'check'} size={16} /></button>}
-        {recording && <button type="button" className="pill-close pill-pause" aria-label={paused ? 'Resume' : 'Pause'} disabled={busy} onClick={() => void pause()}><Icon name={paused ? 'play' : 'pause'} size={16} /></button>}
+        {(!failure || canRetry) && <button type="button" className={`pill-record ${active ? '' : 'symbol'}`} aria-label={recording ? t('Stop') : failure ? t('Try again') : working ? t('Working') : t('Done')} disabled={busy || !(recording || failure)} onClick={() => void toggle()}><i /><Icon name={failure ? 'redo' : 'check'} size={16} /></button>}
+        {recording && <button type="button" className="pill-close pill-pause" aria-label={paused ? t('Resume') : t('Pause')} disabled={busy} onClick={() => void pause()}><Icon name={paused ? 'play' : 'pause'} size={16} /></button>}
         <span className="pill-middle">
           <VoiceWave upright={upright} bars={upright ? layout.upright.bars : layout.bars} live={recording && !paused} />
           <span key={note} className="pill-note" aria-hidden="true">{note}</span>
         </span>
         {recording && !compact && <ElapsedTime paused={paused} />}
-        {!done && <button type="button" className="pill-close pill-dismiss" aria-label={active ? 'Cancel' : 'Close'} disabled={(busy && active) || snapshot?.phase === 'inserting'} onClick={() => { if (active) void cancel(); else { setHidden(snapshot); setFailed(null); } }}><Icon name="close" size={14} /></button>}
+        {!done && <button type="button" className="pill-close pill-dismiss" aria-label={active ? t('Cancel') : t('Close')} disabled={(busy && active) || snapshot?.phase === 'inserting'} onClick={() => { if (active) void cancel(); else { setHidden(snapshot); setFailed(null); } }}><Icon name="close" size={14} /></button>}
       </div>
       <span className="pill-status" role="status">{problem || (active || finished ? label : '')}</span>
     </section>

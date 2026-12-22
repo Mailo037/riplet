@@ -96,6 +96,27 @@ pub(super) fn preload_text(
     inference::TextPreload::start(&text_settings(settings, task), prompt)
 }
 
+/// Better a clear answer than a text full of wrong words.
+fn check_language(settings: &Settings) -> Result<(), String> {
+    let code = settings.language.as_str();
+    let known = settings
+        .speech_model_path
+        .as_deref()
+        .and_then(model_config::speech_languages);
+    // Languages with an engine of their own do not use the selected model.
+    if settings.speech_server.on
+        || code == "auto"
+        || crate::languages::needs_whisper(code)
+        || known.is_none_or(|codes| codes.contains(&code))
+    {
+        return Ok(());
+    }
+    let name = crate::languages::find(code).map_or("this language", |language| language.name);
+    Err(format!(
+        "Your speech model does not know {name}. Choose another one in Settings → Models."
+    ))
+}
+
 fn insert_text(
     app: &tauri::AppHandle,
     target: isize,
@@ -148,6 +169,7 @@ impl DictationManager {
         if !models.speech {
             return Err("Download a speech model in Settings.".into());
         }
+        check_language(&settings)?;
         if !settings.fast_mode && !models.text {
             return Err("Download a text model or turn on Fast mode for plain dictation.".into());
         }
@@ -234,8 +256,9 @@ impl DictationManager {
                         streaming::release_warm_server();
                     }
                     LlamaServer::start(&model_settings, &self.cancelled)
-                }),
-                None => LlamaServer::acquire(&model_settings, &self.cancelled),
+                })
+                .map(TextEngine::Local),
+                None => TextEngine::acquire(&model_settings, &self.cancelled),
             };
             server.and_then(|mut model| {
                 let text = match &task {
@@ -502,6 +525,7 @@ fn process_file(
         release_engines();
         if let Some(language) = language {
             settings.language = language;
+            check_language(&settings)?;
         }
         manager.transition(app, Phase::FinalizingAsr)?;
         let (samples, rate) = audio::decode_file(&path, &manager.cancelled)?;
@@ -557,7 +581,7 @@ pub(super) async fn rewrite_text(
         REWRITE_CANCELLED.store(false, Ordering::Release);
         streaming::release_warm_server();
         let result = (|| {
-            let mut server = LlamaServer::acquire(&settings, &REWRITE_CANCELLED)?;
+            let mut server = TextEngine::acquire(&settings, &REWRITE_CANCELLED)?;
             let result = server.rewrite(&text, &REWRITE_CANCELLED, |chunk| match &language {
                 Some(language) => prompt::translate_into(chunk, language),
                 None => prompt::edit(chunk, prompt::IMPROVE),
@@ -643,6 +667,23 @@ mod tests {
         let mut s = Settings::default();
         configure_mode(&mut s, &Task::Dictate, "verbatim");
         assert!(s.fast_mode);
+    }
+
+    #[test]
+    fn a_model_is_not_used_for_a_language_it_does_not_know() {
+        let mut settings = Settings {
+            speech_model_path: Some("parakeet-tdt-0.6b-v3.q8_0.gguf".into()),
+            ..Settings::default()
+        };
+        for (language, known) in [("auto", true), ("de-DE", true), ("af-ZA", true), ("ja-JP", false)] {
+            settings.language = language.into();
+            assert_eq!(check_language(&settings).is_ok(), known, "{language}");
+        }
+        settings.speech_server.on = true;
+        assert!(check_language(&settings).is_ok());
+        settings.speech_server.on = false;
+        settings.speech_model_path = Some("ggml-small-q8_0.bin".into());
+        assert!(check_language(&settings).is_ok());
     }
 
     #[test]

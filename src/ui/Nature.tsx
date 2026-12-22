@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { t } from '../i18n';
 
 // Drawn nature for the Insights page. Every shape comes from a seed, so a day keeps its tree.
 // Colours live in insights.css.
@@ -132,7 +133,7 @@ export function SunRays({ hours, peak }: { hours: number[]; peak: (hour: number)
       const from = 42;
       const to = from + (count ? 8 + (count / most) * 52 : 0.1);
       const point = (radius: number) => `${f(120 + Math.cos(angle) * radius)} ${f(116 - Math.sin(angle) * radius)}`;
-      return <g key={hour} data-tooltip={`${String(hour).padStart(2, '0')}:00 · ${count} ${count === 1 ? 'dictation' : 'dictations'}`}>
+      return <g key={hour} data-tooltip={`${String(hour).padStart(2, '0')}:00 · ${t('{count} dictations', { count })}`}>
         <path className="ray-hit" d={`M${point(from)}L${point(104)}`} />
         <path className={`ray ${count ? peak(hour) ? 'peak' : 'some' : ''}`} d={`M${point(from)}L${point(to)}`} />
       </g>;
@@ -146,7 +147,7 @@ export function SunRays({ hours, peak }: { hours: number[]; peak: (hour: number)
 export function FallingLeaves({ words }: { words: [string, number][] }) {
   return <div className="drawing leaves">
     <svg className="twig" viewBox="0 0 240 40" aria-hidden="true"><path d="M-4 9Q60 22 124 13T226 20M58 16q12 9 26 9M150 13q10-9 22-9" /><g className="twig-leaves"><path d={LEAF} transform="translate(224 20) rotate(14) scale(.5)" /><path d={LEAF} transform="translate(172 4) rotate(4) scale(.5)" /><path d={LEAF} transform="translate(84 25) rotate(20) scale(.5)" /></g></svg>
-    {words.map(([word, count]) => <span key={word} className="word-leaf" data-tooltip={`${word} · ${count} ${count === 1 ? 'time' : 'times'}`}>
+    {words.map(([word, count]) => <span key={word} className="word-leaf" data-tooltip={`${word} · ${t('{count} times', { count })}`}>
       <svg viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true"><path d="M2 24C14 2 60-4 98 18C84 42 30 50 2 24Z" /><path className="vein" d="M2 24Q46 14 92 19" /></svg>
       <b>{word}</b>
     </span>)}
@@ -168,7 +169,7 @@ export function Stone({ seed }: { seed: string }) {
 /** A lily pad behind a word, with a flower on the most used one. */
 export function LilyPad({ flower }: { flower: boolean }) {
   return <>
-    <svg className="pad" viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true">
+    <svg className="lily-leaf" viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true">
       <path d="M78 6C64-1 26-2 9 9C-4 19 4 37 30 42C62 47 98 38 98 22C98 18 96 15 93 12L70 17Z" />
       <path className="vein" d="M68 18L20 12M66 20L12 27M68 22L44 38M72 21L84 33" />
     </svg>

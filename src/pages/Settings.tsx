@@ -1,20 +1,22 @@
 import { version } from '../../src-tauri/tauri.conf.json';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { appLanguages, loadLanguage, t, translate, type Text } from '../i18n';
 import { SetupCard, type Setup } from '../Setup';
 import { demoSettings } from '../demoData';
 import { formatBytes } from '../format';
 import { useMicrophone, type useAppUpdate, type ModelDownloads, type SettingsStore, type Theme } from '../hooks';
 import { api, desktopAvailable, errorMessage, type ModelOption, type Settings } from '../ipc';
-import { languages } from '../languages';
+import { languageLabel, languageOptions, languages } from '../languages';
 import { Button, Notice, Reveal, Segments, Select, Setting, Toggle } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
 import { Icon, type IconName } from '../ui/Icon';
 import { useLayers } from '../ui/layers';
 import { AppStyles } from './AppStyles';
+import { serverHost, Servers } from './Servers';
 import './settings.css';
 
 export type SettingsSection = 'recording' | 'writing' | 'privacy' | 'models' | 'look';
-const sections: { id: SettingsSection; label: string; icon: IconName }[] = [
+const sections: { id: SettingsSection; label: Text; icon: IconName }[] = [
   { id: 'recording', label: 'Recording', icon: 'mic' },
   { id: 'writing', label: 'Writing', icon: 'text' },
   { id: 'privacy', label: 'Privacy', icon: 'clock' },
@@ -22,16 +24,18 @@ const sections: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: 'look', label: 'General', icon: 'sun' },
 ];
 const shortcuts = ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((value) => ({ value, label: value }));
-const shortcutModes = [
+const shortcutModes: { value: Settings['shortcut_mode']; label: Text }[] = [
   { value: 'toggle', label: 'Tap to toggle' },
   { value: 'hold', label: 'Hold to talk' },
   { value: 'hybrid', label: 'Hold or double-tap' },
-] as const;
-const retention = [0, 1, 7, 30, 90].map((days) => ({
-  value: String(days), label: days === 0 ? 'Forever' : days === 1 ? '1 day' : `${days} days`,
+];
+const retention = () => [0, 1, 7, 30, 90].map((days) => ({
+  value: String(days), label: days === 0 ? t('Forever') : t('{count} days', { count: days }),
 }));
-const warmTimes = [0, 2, 5, 10].map((minutes) => ({
-  value: String(minutes), label: minutes === 0 ? 'Off' : `${minutes} minutes`,
+// The same number as WARM_ALWAYS in Rust.
+const WARM_ALWAYS = 525_600;
+const warmTimes = () => [0, 2, 5, 10, WARM_ALWAYS].map((minutes) => ({
+  value: String(minutes), label: minutes === 0 ? t('Off') : minutes === WARM_ALWAYS ? t('Always') : t('{count} minutes', { count: minutes }),
 }));
 
 type SettingsProps = { settings: Settings; save: SettingsStore['save'] };
@@ -55,28 +59,34 @@ function SettingsDetails({ title, summary, initiallyOpen = false, children }: {
   </div>;
 }
 
-// Some languages need one more download before they work.
+// Some languages need one more download before they work, and some speech models know only a few languages.
 function Language({ settings, save, downloads }: SettingsProps & { downloads: ModelDownloads }) {
-  const [model, setModel] = useState<ModelOption | null>(null);
+  const [models, setModels] = useState<ModelOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const language = languages.find(({ value }) => value === settings.language);
-  const extra = !!language?.extra;
+  // Whisper models are single .bin files and know every language. Servers mostly use Whisper too.
+  const server = settings.speech_server.on;
+  const whisper = server || /\.bin$/i.test(settings.speech_model_path ?? '');
+  const extra = !!language?.extra && !whisper;
+  const model = models.find(({ kind }) => kind === 'whisper');
+  const selected = models.find(({ kind, path }) => kind === 'speech' && path === settings.speech_model_path);
+  const unknown = !!language && !extra && !server && language.value !== 'auto' && !!selected?.languages && !selected.languages.includes(language.value);
   useEffect(() => {
-    if (!desktopAvailable || !extra) return;
+    if (!desktopAvailable) return;
     let current = true;
-    api.listModels().then((models) => {
-      if (current) { setModel(models.find(({ kind }) => kind === 'whisper') ?? null); setError(null); }
-    }).catch((cause: unknown) => { if (current) setError(`Could not check the download: ${errorMessage(cause)}`); });
+    api.listModels().then((items) => {
+      if (current) { setModels(items); setError(null); }
+    }).catch((cause: unknown) => { if (current) setError(t('Could not check the models: {reason}', { reason: errorMessage(cause) })); });
     return () => { current = false; };
-  }, [extra, downloads.completedVersion]);
+  }, [downloads.completedVersion]);
   return <>
-    <Setting title="Dictation language" detail={extra && 'Your words appear after you stop speaking.'}>
-      <Select label="Dictation language" value={settings.language} options={languages} onChange={(value) => void save('language', value)} />
+    <Setting title={t('Dictation language')} detail={unknown ? <span role="alert">{t('{model} does not know {language}. Choose another speech model.', { model: selected?.label ?? '', language: languageLabel(language.value) })}</span> : (extra || whisper) && t('Your words appear after you stop speaking.')}>
+      <Select label={t('Dictation language')} value={settings.language} options={languageOptions()} onChange={(value) => void save('language', value)} />
     </Setting>
-    {extra && !model?.installed && downloads.active !== 'whisper' && <Setting title={`${language.label} needs one more download`} detail={(error || downloads.error) && <span role="alert">{error || downloads.error}</span>}>
-      <Button kind="main" disabled={!model || !downloads.listening || downloads.active !== null} onClick={() => void downloads.download('whisper')}>Download{model && ` ${formatBytes(model.size)}`}</Button>
+    {extra && !model?.installed && downloads.active !== 'whisper' && <Setting title={t('{language} needs one more download', { language: languageLabel(language.value) })} detail={(error || downloads.error) && <span role="alert">{error || downloads.error}</span>}>
+      <Button kind="main" disabled={!model || !downloads.listening || downloads.active !== null} onClick={() => void downloads.download('whisper')}>{model ? t('Download {size}', { size: formatBytes(model.size) }) : t('Download')}</Button>
     </Setting>}
-    {downloads.active === 'whisper' && <Download downloads={downloads} model={model ?? undefined} />}
+    {downloads.active === 'whisper' && <Download downloads={downloads} model={model} />}
   </>;
 }
 
@@ -86,20 +96,20 @@ function Recording({ settings, save, downloads }: SettingsProps & { downloads: M
     <Notice danger message={error} />
     <div className="stack">
       <Language settings={settings} save={save} downloads={downloads} />
-      <Setting title="Shortcut"><Select label="Shortcut" value={settings.shortcut} options={shortcuts} onChange={(value) => void save('shortcut', value)} /></Setting>
-      <Setting title="How to record" detail={settings.shortcut_mode === 'hybrid' ? 'Hold to talk. Double-tap to keep recording, then tap once to stop.' : 'Press Esc to cancel.'}>
-        <Select label="How to record" value={settings.shortcut_mode} options={[...shortcutModes]} onChange={(value) => void save('shortcut_mode', value)} />
+      <Setting title={t('Shortcut')}><Select label={t('Shortcut')} value={settings.shortcut} options={shortcuts} onChange={(value) => void save('shortcut', value)} /></Setting>
+      <Setting title={t('How to record')} detail={settings.shortcut_mode === 'hybrid' ? t('Hold to talk. Double-tap to keep recording, then tap once to stop.') : t('Press Esc to cancel.')}>
+        <Select label={t('How to record')} value={settings.shortcut_mode} options={shortcutModes.map((mode) => ({ ...mode, label: t(mode.label) }))} onChange={(value) => void save('shortcut_mode', value)} />
       </Setting>
     </div>
     <div className="stack">
-      <Setting title="Microphone" detail={result && <span role="status">{result}</span>}>
+      <Setting title={t('Microphone')} detail={result && <span role="status">{result}</span>}>
         <div className="microphone-controls">
-          <Button icon="mic" aria-label="Test microphone" disabled={!desktopAvailable || testing} onClick={() => void test()}>{testing ? 'Listening' : 'Test'}</Button>
-          <Select label="Microphone" disabled={testing} value={settings.microphone ?? ''} options={options} onChange={(value) => { reset(); void save('microphone', value || null); }} />
+          <Button icon="mic" aria-label={t('Test microphone')} disabled={!desktopAvailable || testing} onClick={() => void test()}>{testing ? t('Listening') : t('Test')}</Button>
+          <Select label={t('Microphone')} disabled={testing} value={settings.microphone ?? ''} options={options} onChange={(value) => { reset(); void save('microphone', value || null); }} />
         </div>
       </Setting>
-      <Setting title="Lower other audio while recording">
-        <Toggle label="Lower other audio" on={settings.duck_audio} onChange={(on) => void save('duck_audio', on)} />
+      <Setting title={t('Lower other audio while recording')}>
+        <Toggle label={t('Lower other audio')} on={settings.duck_audio} onChange={(on) => void save('duck_audio', on)} />
       </Setting>
     </div>
   </div>;
@@ -109,27 +119,27 @@ function Writing({ settings, save, needsText, openModels, showStyles }: Settings
   const rules = Object.keys(settings.app_styles).length;
   return <div className="settings-panel">
     <div className="stack">
-      <Setting title="Fast mode" detail="Skip text cleanup.">
-        <Toggle label="Fast mode" on={settings.fast_mode} onChange={(on) => void save('fast_mode', on)} />
+      <Setting title={t('Fast mode')} detail={t('Skip text cleanup.')}>
+        <Toggle label={t('Fast mode')} on={settings.fast_mode} onChange={(on) => void save('fast_mode', on)} />
       </Setting>
-      <Setting title="Insert text" detail={settings.paste_method === 'clipboard' && 'Requires an empty or plain-text clipboard. Riplet restores it after pasting.'}>
-        <Select label="Insert text" value={settings.paste_method} options={[{ value: 'direct', label: 'Type directly' }, { value: 'clipboard', label: 'Paste from clipboard' }]} onChange={(value) => void save('paste_method', value)} />
+      <Setting title={t('Insert text')} detail={settings.paste_method === 'clipboard' && t('Requires an empty or plain-text clipboard. Riplet restores it after pasting.')}>
+        <Select label={t('Insert text')} value={settings.paste_method} options={[{ value: 'direct', label: t('Type directly') }, { value: 'clipboard', label: t('Paste from clipboard') }]} onChange={(value) => void save('paste_method', value)} />
       </Setting>
-      <Setting title="Paste last dictation"><kbd>Ctrl+Alt+Shift+V</kbd></Setting>
+      <Setting title={t('Paste last dictation')}><kbd>Ctrl+Alt+Shift+V</kbd></Setting>
     </div>
-    <section className="settings-group" aria-label="Voice shortcuts">
-      <h2>Voice shortcuts</h2>
-      <Notice message={needsText && 'Translation and voice editing need a local text model.'} action={<Button onClick={openModels}>Get model</Button>} />
+    <section className="settings-group" aria-label={t('Voice shortcuts')}>
+      <h2>{t('Voice shortcuts')}</h2>
+      <Notice message={needsText && t('Translation and voice editing need a local text model.')} action={<Button onClick={openModels}>{t('Get model')}</Button>} />
       <div className="stack">
-        <Setting title={<>Translate to <span className="badge">Beta</span></>} detail={settings.translation !== 'off' && <><kbd>Ctrl+Alt+Shift+T</kbd> Check names and numbers in the preview.</>}>
-          <Select label="Translate to" value={settings.translation} options={[{ value: 'off', label: 'Off' }, { value: 'en', label: 'English' }, { value: 'de', label: 'German' }]} onChange={(value) => void save('translation', value)} />
+        <Setting title={<>{t('Translate to')} <span className="badge">{t('Beta')}</span></>} detail={settings.translation !== 'off' && <><kbd>Ctrl+Alt+Shift+T</kbd> {t('Check names and numbers in the preview.')}</>}>
+          <Select label={t('Translate to')} value={settings.translation} options={[{ value: 'off', label: t('Off') }, { value: 'en', label: languageLabel('en-US') }, { value: 'de', label: languageLabel('de-DE') }]} onChange={(value) => void save('translation', value)} />
         </Setting>
-        <Setting title={<>Voice editing <span className="badge">Beta</span></>} detail={settings.voice_edit && <><kbd>Ctrl+Alt+Shift+E</kbd> Approving the preview replaces the selected text.</>}>
-          <Toggle label="Voice editing" on={settings.voice_edit} onChange={(on) => void save('voice_edit', on)} />
+        <Setting title={<>{t('Voice editing')} <span className="badge">{t('Beta')}</span></>} detail={settings.voice_edit && <><kbd>Ctrl+Alt+Shift+E</kbd> {t('Approving the preview replaces the selected text.')}</>}>
+          <Toggle label={t('Voice editing')} on={settings.voice_edit} onChange={(on) => void save('voice_edit', on)} />
         </Setting>
       </div>
     </section>
-    <SettingsDetails title={<>App styles <span className="badge">Beta</span></>} initiallyOpen={showStyles} summary={rules ? `${rules} ${rules === 1 ? 'rule' : 'rules'}` : undefined}>
+    <SettingsDetails title={<>{t('App styles')} <span className="badge">{t('Beta')}</span></>} initiallyOpen={showStyles} summary={rules ? t('{count} rules', { count: rules }) : undefined}>
       <AppStyles settings={settings} save={save} />
     </SettingsDetails>
   </div>;
@@ -141,34 +151,34 @@ function Privacy({ settings, save, showCards, onHideCards }: SettingsProps & { s
     const days = Number(value);
     if (days > 0 && (settings[key] === 0 || days < settings[key])) {
       const history = key === 'history_days';
-      const period = days === 1 ? '1 day' : `${days} days`;
       if (!await confirm({
-        title: history ? 'Delete older dictations?' : 'Delete older recordings?',
+        title: history ? t('Delete older dictations?') : t('Delete older recordings?'),
         text: history
-          ? `This permanently deletes existing dictations older than ${period}, including their audio. Future dictations expire after ${period}.`
-          : `This permanently deletes audio older than ${period}, including recordings waiting for recovery. Saved text stays in History.`,
-        action: 'Apply and delete',
+          ? t('This permanently deletes existing dictations older than {count} days, including their audio. Future dictations expire after {count} days.', { count: days })
+          : t('This permanently deletes audio older than {count} days, including recordings waiting for recovery. Saved text stays in History.', { count: days }),
+        action: t('Apply and delete'),
       })) return;
     }
     await save(key, days);
   }
   return <div className="settings-panel">
     <FeatureCard show={showCards} onHide={onHideCards} image="/cards/card-moss.jpg"
-      title="Private by nature." description="Your recordings and history stay on this PC." />
+      title={t('Private by nature.')} description={settings.speech_server.on || settings.text_server.on
+        ? t('Your history stays on this PC. What you dictate goes to the server you chose.') : t('Your recordings and history stay on this PC.')} />
     <div className="stack">
-      <Setting title="Keep dictations" detail="When text expires, its audio is deleted too.">
-        <Select label="Keep dictations" value={String(settings.history_days)} options={retention} onChange={(value) => void changeLimit('history_days', value)} />
+      <Setting title={t('Keep dictations')} detail={t('When text expires, its audio is deleted too.')}>
+        <Select label={t('Keep dictations')} value={String(settings.history_days)} options={retention()} onChange={(value) => void changeLimit('history_days', value)} />
       </Setting>
-      <Setting title="Save audio" detail="Failed dictations still save audio for recovery.">
-        <Toggle label="Save audio" on={settings.keep_audio} onChange={(on) => void save('keep_audio', on)} />
+      <Setting title={t('Save audio')} detail={t('Failed dictations still save audio for recovery.')}>
+        <Toggle label={t('Save audio')} on={settings.keep_audio} onChange={(on) => void save('keep_audio', on)} />
       </Setting>
-      <Setting title="Keep audio" detail="Also applies to failed recordings.">
-        <Select label="Keep audio" value={String(settings.audio_days)} options={retention} onChange={(value) => void changeLimit('audio_days', value)} />
+      <Setting title={t('Keep audio')} detail={t('Also applies to failed recordings.')}>
+        <Select label={t('Keep audio')} value={String(settings.audio_days)} options={retention()} onChange={(value) => void changeLimit('audio_days', value)} />
       </Setting>
     </div>
     <div className="stack">
-      <Setting title={<>Learn from corrections <span className="badge">Beta</span></>} detail="Review dictionary suggestions from text edits.">
-        <Toggle label="Learn from corrections" on={settings.learn_corrections} onChange={(on) => void save('learn_corrections', on)} />
+      <Setting title={<>{t('Learn from corrections')} <span className="badge">{t('Beta')}</span></>} detail={t('Review dictionary suggestions from text edits.')}>
+        <Toggle label={t('Learn from corrections')} on={settings.learn_corrections} onChange={(on) => void save('learn_corrections', on)} />
       </Setting>
     </div>
   </div>;
@@ -187,12 +197,12 @@ function Download({ downloads, model }: { downloads: ModelDownloads; model?: Mod
   const engines = active === 'engines';
   const percent = current && current.total > 0 ? Math.max(0, Math.min(100, Math.round(100 * current.downloaded / current.total))) : 0;
   const checking = !!current && /verif|complete/i.test(current.stage);
-  const name = model?.label ?? `the ${current?.kind ?? active} model`;
-  const label = engines ? 'Setting up local engines' : `${checking ? 'Checking' : 'Downloading'} ${name}`;
+  const name = model?.label ?? '';
+  const label = engines ? t('Setting up local engines') : `${checking ? t('Checking') : t('Downloading')} ${name}`.trim();
   return <Reveal open={active !== null && active !== 'pair'}><div className="tile download">
-    <div className="download-line"><div className="setting-text" role="status"><span>{label}</span><small>{engines ? 'This takes a moment.' : checking ? 'Verifying the file' : current?.total ? `${formatBytes(current.downloaded)} of ${formatBytes(current.total)}` : 'Starting'}</small></div>
-      <Button disabled={canceling} onClick={() => void cancel()}>{canceling ? 'Stopping' : 'Cancel'}</Button></div>
-    <div className="progress" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={engines || checking ? undefined : percent}><span className={engines ? 'unknown' : ''} style={{ width: `${checking ? 100 : percent}%` }} /></div>
+    <div className="download-line"><div className="setting-text" role="status"><span>{label}</span><small>{engines ? t('This takes a moment.') : checking ? t('Verifying the file') : current?.total ? t('{done} of {total}', { done: formatBytes(current.downloaded), total: formatBytes(current.total) }) : t('Starting')}</small></div>
+      <Button disabled={canceling} onClick={() => void cancel()}>{canceling ? t('Stopping') : t('Cancel')}</Button></div>
+    <div className="progress" role="progressbar" aria-label={t('Download')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={engines || checking ? undefined : percent}><span className={engines ? 'unknown' : ''} style={{ width: `${checking ? 100 : percent}%` }} /></div>
   </div></Reveal>;
 }
 
@@ -206,30 +216,33 @@ function Models({ settings, store, downloads, save, setup, showCards }: { settin
   function modelSelect(kind: 'speech' | 'text') {
     const speech = kind === 'speech';
     const key = speech ? 'speech_model_path' : 'text_model_path';
-    const title = speech ? 'Speech recognition' : 'Text cleanup';
+    const title = speech ? t('Speech recognition') : t('Text cleanup');
     const options = models.filter((model) => model.kind === kind);
     const path = settings[key];
     const current = options.find(selected);
-    const valid = !!path && store.ready?.[kind] && (!current || current.installed);
-    const detail = path && !valid ? 'File missing or invalid'
-      : !speech && settings.fast_mode ? 'Fast mode skips cleanup.'
-      : speech ? 'Turns your voice into text.' : 'Also used for translation and voice editing.';
+    // With a server the check says nothing about the file.
+    const valid = !!path && (settings[`${kind}_server`].on || store.ready?.[kind]) && (!current || current.installed);
+    const server = settings[`${kind}_server`];
+    const detail = server.on ? t('Not used now. {host} does this.', { host: serverHost(server.url) })
+      : path && !valid ? t('File missing or invalid')
+      : !speech && settings.fast_mode ? t('Fast mode skips cleanup.')
+      : speech ? t('Turns your voice into text.') : t('Also used for translation and voice editing.');
     const choices = options.map((model) => {
       const installed = model.installed && (model !== current || valid);
       const size = formatBytes(model.size);
       return {
         value: model.id, label: model.label,
-        detail: model.detail + (model.recommended ? ' · Recommended' : ''),
-        action: installed ? (model === current ? size : 'Use · ' + size) : 'Download ' + size,
+        detail: translate(model.detail) + (model.recommended ? ` · ${t('Recommended')}` : ''),
+        action: installed ? (model === current ? size : `${t('Use')} · ${size}`) : t('Download {size}', { size }),
         disabled: !installed && !downloads.listening,
       };
     });
     if (valid && !current) choices.push({
-      value: 'custom', label: path.split(/[\\/]/).pop() || 'Own file', detail: 'Own file', action: '', disabled: false,
+      value: 'custom', label: path.split(/[\\/]/).pop() || t('Own file'), detail: t('Own file'), action: '', disabled: false,
     });
     return <Setting title={title} detail={detail}>
       <Select label={title} options={choices} value={valid ? current?.id ?? 'custom' : ''}
-        placeholder={desktopAvailable ? 'Choose model' : 'Desktop only'} disabled={busy || !choices.some((choice) => !choice.disabled)}
+        placeholder={desktopAvailable ? t('Choose model') : t('Desktop only')} disabled={busy || !choices.some((choice) => !choice.disabled)}
         onChange={(id) => {
           const model = options.find((option) => option.id === id);
           if (!model) return;
@@ -239,20 +252,20 @@ function Models({ settings, store, downloads, save, setup, showCards }: { settin
     </Setting>;
   }
 
-  const hardware = !desktopAvailable ? 'Desktop only' : !engines ? 'Checking' : !enginesReady ? 'Setup needed'
-    : gpu ? 'GPU beta' : custom ? 'Custom' : 'CPU';
+  const hardware = !desktopAvailable ? t('Desktop only') : !engines ? t('Checking') : !enginesReady ? t('Setup needed')
+    : gpu ? t('GPU beta') : custom ? t('Custom') : 'CPU';
 
   return <div className="settings-panel">
-    <Notice danger message={setup.error || downloads.error} action={setup.canUseCpu && <Button onClick={() => void setup.start(true)}>Use CPU only</Button>} />
+    <Notice danger message={setup.error || downloads.error} action={setup.canUseCpu && <Button onClick={() => void setup.start(true)}>{t('Use CPU only')}</Button>} />
     <Notice message={downloads.message} />
     <Download downloads={downloads} model={models.find((option) => option.id === downloads.activeModel)} />
     <SetupCard setup={setup} downloads={downloads} photo={showCards} />
     <section className="settings-group model-group">
       <div className="model-heading">
-        <h2>Local models</h2>
-        {inUse && <span className="state"><Icon name="check" size={16} />Recommended</span>}
+        <h2>{t('Local models')}</h2>
+        {inUse && <span className="state"><Icon name="check" size={16} />{t('Recommended')}</span>}
         {pair.length === 2 && !inUse && setup.stage === 'ready' && <Button disabled={busy || !downloads.listening} onClick={() => void setup.start()}>
-          Use recommended{remaining > 0 && ` · ${formatBytes(remaining)}`}
+          {t('Use recommended')}{remaining > 0 && ` · ${formatBytes(remaining)}`}
         </Button>}
       </div>
       <div className="stack">
@@ -261,30 +274,34 @@ function Models({ settings, store, downloads, save, setup, showCards }: { settin
       </div>
     </section>
     <div className="stack model-tools">
-      <SettingsDetails title="Engines" summary={hardware}>
+      <SettingsDetails title={<>{t('Servers and APIs')} <span className="badge">{t('Beta')}</span></>}
+        summary={[...new Set([settings.speech_server, settings.text_server].filter(({ on }) => on).map(({ url }) => serverHost(url)))].join(', ') || t('Off')}>
+        <Servers settings={settings} save={save} />
+      </SettingsDetails>
+      <SettingsDetails title={t('Engines')} summary={hardware}>
         <div className="stack">
-          <Setting title="Hardware" detail={
-            !desktopAvailable ? 'Available in the desktop app' : !engines ? 'Checking' : enginesReady ? <>
-              Speech · {engines.speech.backend ?? 'Custom'}<br />Text · {engines.text.backend ?? 'Custom'}
-              {gpu && <><br />If dictation stalls, switch to CPU.</>}
-            </> : custom ? 'Check your engine paths under Own files.' : 'Auto-detect your GPU or use CPU only. Downloads up to 90 MB.'
+          <Setting title={t('Hardware')} detail={
+            !desktopAvailable ? t('Available in the desktop app') : !engines ? t('Checking') : enginesReady ? <>
+              {t('Speech')} · {engines.speech.backend ?? t('Custom')}<br />{t('Text')} · {engines.text.backend ?? t('Custom')}
+              {gpu && <><br />{t('If dictation stalls, switch to CPU.')}</>}
+            </> : custom ? t('Check your engine paths under Own files.') : t('Auto-detect your GPU or use CPU only. Downloads up to 90 MB.')
           }>
             {engines && !custom && <div className="engine-actions">
-              <Button disabled={busy} onClick={() => void downloads.install(!!gpu)}>{gpu ? 'Use CPU' : enginesReady ? 'Detect GPU' : 'Install'}</Button>
-              {!enginesReady && !gpu && <Button disabled={busy} onClick={() => void downloads.install(true)}>CPU only</Button>}
+              <Button disabled={busy} onClick={() => void downloads.install(!!gpu)}>{gpu ? t('Use CPU') : enginesReady ? t('Detect GPU') : t('Install')}</Button>
+              {!enginesReady && !gpu && <Button disabled={busy} onClick={() => void downloads.install(true)}>{t('CPU only')}</Button>}
             </div>}
           </Setting>
-          <Setting title={<>Keep models loaded <span className="badge">Beta</span></>} detail="Keeps the models ready between dictations. Uses extra memory.">
-            <Select label="Keep models loaded" value={String(settings.warm_minutes)} options={warmTimes} onChange={(value) => void save('warm_minutes', Number(value))} />
+          <Setting title={<>{t('Keep models loaded')} <span className="badge">{t('Beta')}</span></>} detail={settings.warm_minutes === WARM_ALWAYS ? t('Every dictation starts at once, even the first one. Uses extra memory all the time.') : t('Keeps the models ready between dictations. Uses extra memory.')}>
+            <Select label={t('Keep models loaded')} value={String(settings.warm_minutes)} options={warmTimes()} onChange={(value) => void save('warm_minutes', Number(value))} />
           </Setting>
         </div>
       </SettingsDetails>
-      <SettingsDetails title="Own files">
+      <SettingsDetails title={t('Own files')}>
         <div className="stack">
-          <PathField disabled={busy} label="Speech model" value={settings.speech_model_path ?? ''} onSave={(value) => void save('speech_model_path', value || null)} />
-          <PathField disabled={busy} label="Text model" value={settings.text_model_path ?? ''} onSave={(value) => void save('text_model_path', value || null)} />
-          <PathField disabled={busy} label="Speech engine" value={settings.asr_binary} onSave={(value) => void save('asr_binary', value)} />
-          <PathField disabled={busy} label="Text engine" value={settings.llama_binary} onSave={(value) => void save('llama_binary', value)} />
+          <PathField disabled={busy} label={t('Speech model')} value={settings.speech_model_path ?? ''} onSave={(value) => void save('speech_model_path', value || null)} />
+          <PathField disabled={busy} label={t('Text model')} value={settings.text_model_path ?? ''} onSave={(value) => void save('text_model_path', value || null)} />
+          <PathField disabled={busy} label={t('Speech engine')} value={settings.asr_binary} onSave={(value) => void save('asr_binary', value)} />
+          <PathField disabled={busy} label={t('Text engine')} value={settings.llama_binary} onSave={(value) => void save('llama_binary', value)} />
         </div>
       </SettingsDetails>
     </div>
@@ -301,49 +318,54 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
   const save: SettingsStore['save'] = useCallback(async (key, value, related) => {
     if (desktopAvailable) return store.save(key, value, related);
     setPreview((current) => ({ ...current, ...related, [key]: value }));
+    if (key === 'app_language') void loadLanguage(value === 'system' ? navigator.language : String(value));
   }, [store]);
 
   function content() {
     if (section === 'look') return <div className="settings-panel">
       <div className="stack">
-        <Setting title="Theme"><Segments label="Theme" value={theme} onChange={onTheme} options={[{ value: 'system', label: 'Like Windows' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></Setting>
-        <Setting title="Show feature cards" detail="On Home and in Dictionary, Privacy and Models.">
-          <Toggle label="Show feature cards" on={showCards} onChange={onShowCards} />
+        {activeSettings && <Setting title={t('App language')} detail={t('For menus, buttons and messages.')}>
+          <Select label={t('App language')} value={activeSettings.app_language} onChange={(value) => void save('app_language', value)}
+            options={[{ value: 'system', label: t('Like Windows') }, ...appLanguages.map(({ code, name }) => ({ value: code, label: name }))]} />
+        </Setting>}
+        <Setting title={t('Theme')}><Segments label={t('Theme')} value={theme} onChange={onTheme} options={[{ value: 'system', label: t('Like Windows') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} /></Setting>
+        <Setting title={t('Show feature cards')} detail={t('On Home and in Dictionary, Privacy and Models.')}>
+          <Toggle label={t('Show feature cards')} on={showCards} onChange={onShowCards} />
         </Setting>
-        <Setting title="Introduction" detail="Go through models, microphone and a first dictation.">
-          <Button onClick={onIntroduction}>Open</Button>
+        <Setting title={t('Introduction')} detail={t('Go through models, microphone and a first dictation.')}>
+          <Button onClick={onIntroduction}>{t('Open')}</Button>
         </Setting>
       </div>
       {activeSettings && <div className="stack">
-          <Setting title="Start with Windows" detail="Open in the background at sign-in. Use the tray icon to quit.">
-            <Toggle label="Start with Windows" on={activeSettings.autostart} onChange={(on) => void save('autostart', on)} />
+          <Setting title={t('Start with Windows')} detail={t('Open in the background at sign-in. Use the tray icon to quit.')}>
+            <Toggle label={t('Start with Windows')} on={activeSettings.autostart} onChange={(on) => void save('autostart', on)} />
           </Setting>
       </div>}
       <div className="stack">
         <Setting title={'Riplet ' + version} detail={<span role="status">{appUpdate.message}</span>}>
           <Button disabled={!desktopAvailable || appUpdate.busy || (appUpdate.available && !canInstall)} onClick={appUpdate.run}>
-            {appUpdate.available ? 'Install and restart' : 'Check for updates'}
+            {appUpdate.available ? t('Install and restart') : t('Check for updates')}
           </Button>
         </Setting>
       </div>
-      {activeSettings && <section className="settings-group" aria-label="Dictation bar">
-        <h2>Dictation bar</h2>
+      {activeSettings && <section className="settings-group" aria-label={t('Dictation bar')}>
+        <h2>{t('Dictation bar')}</h2>
         <div className="stack">
-          <Setting title="Show text preview" detail="Show what you say in the bar as you speak.">
-            <Toggle label="Show text preview" on={activeSettings.overlay_preview} onChange={(on) => void save('overlay_preview', on)} />
+          <Setting title={t('Show text preview')} detail={t('Show what you say in the bar as you speak.')}>
+            <Toggle label={t('Show text preview')} on={activeSettings.overlay_preview} onChange={(on) => void save('overlay_preview', on)} />
           </Setting>
-          <Setting title="Compact bar" detail="Use less space and hide the timer.">
-            <Toggle label="Compact bar" on={activeSettings.compact_overlay} onChange={(on) => void save('compact_overlay', on)} />
+          <Setting title={t('Compact bar')} detail={t('Use less space and hide the timer.')}>
+            <Toggle label={t('Compact bar')} on={activeSettings.compact_overlay} onChange={(on) => void save('compact_overlay', on)} />
           </Setting>
-          <Setting title="Bar position" detail="You can also hold the bar and drag it to an edge or corner.">
-            <Select label="Bar position" value={activeSettings.overlay_dock} onChange={(dock) => void save('overlay_dock', dock)} options={[
-              { value: 'bottom', label: 'Bottom' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' },
-              { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' },
-              { value: 'top', label: 'Top' }, { value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' },
+          <Setting title={t('Bar position')} detail={t('You can also hold the bar and drag it to an edge or corner.')}>
+            <Select label={t('Bar position')} value={activeSettings.overlay_dock} onChange={(dock) => void save('overlay_dock', dock)} options={[
+              { value: 'bottom', label: t('Bottom') }, { value: 'bottom-left', label: t('Bottom left') }, { value: 'bottom-right', label: t('Bottom right') },
+              { value: 'left', label: t('Left') }, { value: 'right', label: t('Right') },
+              { value: 'top', label: t('Top') }, { value: 'top-left', label: t('Top left') }, { value: 'top-right', label: t('Top right') },
             ]} />
           </Setting>
-          <Setting title="Show the bar in full screen">
-            <Toggle label="Show the bar in full screen" on={activeSettings.overlay_over_fullscreen} onChange={(on) => void save('overlay_over_fullscreen', on)} />
+          <Setting title={t('Show the bar in full screen')}>
+            <Toggle label={t('Show the bar in full screen')} on={activeSettings.overlay_over_fullscreen} onChange={(on) => void save('overlay_over_fullscreen', on)} />
           </Setting>
         </div>
       </section>}
@@ -357,10 +379,10 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
     }
   }
   return <>
-    <h1>Settings</h1>
-    {!desktopAvailable && <Notice message="Preview mode. Open Riplet as a desktop app to save settings." />}
+    <h1>{t('Settings')}</h1>
+    {!desktopAvailable && <Notice message={t('Preview mode. Open Riplet as a desktop app to save settings.')} />}
     <div className="settings">
-      <nav aria-label="Settings">{sections.map(({ id, label, icon }) => <button key={id} type="button" className="nav-link" aria-current={section === id ? 'page' : undefined} onClick={() => onSection(id)}><Icon name={icon} /><span>{label}</span></button>)}</nav>
+      <nav aria-label={t('Settings')}>{sections.map(({ id, label, icon }) => <button key={id} type="button" className="nav-link" aria-current={section === id ? 'page' : undefined} onClick={() => onSection(id)}><Icon name={icon} /><span>{t(label)}</span></button>)}</nav>
       <div className="fade" key={section}>
         <Notice danger message={store.error} />
         {content()}

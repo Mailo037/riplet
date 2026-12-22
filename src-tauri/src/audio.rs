@@ -113,14 +113,19 @@ pub struct AudioFeed {
 }
 
 impl AudioFeed {
-    #[cfg(test)]
-    pub(crate) fn for_test(samples: Vec<i16>, sample_rate: u32) -> Self {
-        let mut buffer = AudioBuffer::new(sample_rate).unwrap();
+    /// A recording that is already complete.
+    pub fn new(samples: Vec<i16>, sample_rate: u32) -> Result<Self, String> {
+        let mut buffer = AudioBuffer::new(sample_rate)?;
         buffer.samples = samples;
-        Self {
+        Ok(Self {
             buffer: Arc::new(Mutex::new(buffer)),
             sample_rate,
-        }
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(samples: Vec<i16>, sample_rate: u32) -> Self {
+        Self::new(samples, sample_rate).unwrap()
     }
 
     #[cfg(test)]
@@ -140,6 +145,15 @@ impl AudioFeed {
 
     pub fn samples(&self) -> Result<Vec<i16>, String> {
         Ok(self.buffer.lock().map_err(|e| e.to_string())?.samples.clone())
+    }
+
+    pub fn len(&self) -> Result<usize, String> {
+        Ok(self.buffer.lock().map_err(|e| e.to_string())?.samples.len())
+    }
+
+    pub fn samples_from(&self, start: usize) -> Result<Vec<i16>, String> {
+        let buffer = self.buffer.lock().map_err(|e| e.to_string())?;
+        Ok(buffer.samples.get(start..).unwrap_or_default().to_vec())
     }
 
     pub fn read(&self, cursor: &mut usize) -> Result<Vec<u8>, String> {
@@ -316,13 +330,22 @@ impl Capture {
 }
 
 pub fn write_wav(path: &std::path::Path, samples: &[i16], sample_rate: u32) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    write_wav_to(std::io::BufWriter::new(file), samples, sample_rate)
+}
+
+pub fn write_wav_to(
+    target: impl std::io::Write + std::io::Seek,
+    samples: &[i16],
+    sample_rate: u32,
+) -> Result<(), String> {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate,
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut writer = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
+    let mut writer = hound::WavWriter::new(target, spec).map_err(|e| e.to_string())?;
     for sample in samples {
         writer.write_sample(*sample).map_err(|e| e.to_string())?;
     }

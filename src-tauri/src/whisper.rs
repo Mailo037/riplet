@@ -1,4 +1,4 @@
-//! Optional second speech engine for languages the main model does not know.
+//! Optional second speech engine, for Whisper models and for languages the main model does not know.
 //! It runs once per dictation, after the recording has stopped.
 
 use std::fs;
@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use crate::audio::{self, AudioFeed};
 use crate::downloader::{self, ModelKind, ModelSpec};
+use crate::model_config::{CatalogModel, SpeechKind};
+use crate::storage::Settings;
 use crate::{inference, languages, model_config};
 
 const VERSION: &str = "1.9.2";
@@ -37,19 +39,32 @@ fn engine_ready(directory: &Path) -> bool {
         && directory.join(BINARY).is_file()
 }
 
-fn find(data: &Path) -> Option<Installed> {
-    let directory = engine_directory(data);
+/// The Whisper model for these settings: the selected one, or the extra download for a language.
+pub fn selected(settings: &Settings) -> Option<PathBuf> {
+    if let Some(path) = settings.speech_model_path.as_deref() {
+        if model_config::speech_engine(path) == SpeechKind::Whisper {
+            return Some(path.into());
+        }
+    }
+    if !languages::needs_whisper(&settings.language) {
+        return None;
+    }
     let model = model_config::catalog_model("whisper", None).ok()?;
-    let path = data.join("models").join(model.file);
-    let complete = fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == model.size);
-    (complete && engine_ready(&directory)).then(|| Installed {
+    Some(model_config::data_directory()?.join("models").join(model.file))
+}
+
+fn find(data: &Path, model: &Path) -> Option<Installed> {
+    let directory = engine_directory(data);
+    // A download gets its final name only after its checksum matched.
+    (model.is_file() && engine_ready(&directory)).then(|| Installed {
         binary: directory.join(BINARY),
-        model: path,
+        model: model.to_owned(),
     })
 }
 
-pub fn installed(data: &Path) -> bool {
-    find(data).is_some()
+pub fn installed(data: &Path, model: &CatalogModel) -> bool {
+    let path = data.join("models").join(model.file);
+    fs::metadata(&path).is_ok_and(|meta| meta.len() == model.size) && find(data, &path).is_some()
 }
 
 /// Keeps only the program and its libraries, and ignores folders in the archive.
@@ -82,7 +97,13 @@ fn unpack(archive: &Path, directory: &Path) -> Result<(), String> {
 }
 
 /// Call only after the person asked for this download, from a blocking worker thread.
-pub fn install(app: &tauri::AppHandle, data: &Path, cancelled: &AtomicBool) -> Result<(), String> {
+pub fn install(
+    app: &tauri::AppHandle,
+    data: &Path,
+    kind: &str,
+    model: Option<&str>,
+    cancelled: &AtomicBool,
+) -> Result<PathBuf, String> {
     let directory = engine_directory(data);
     if !engine_ready(&directory) {
         let folder = data.join("runtimes").join("whisper");
@@ -93,8 +114,7 @@ pub fn install(app: &tauri::AppHandle, data: &Path, cancelled: &AtomicBool) -> R
         fs::write(directory.join("installed.txt"), ENGINE.sha256).map_err(|e| e.to_string())?;
         let _ = fs::remove_file(archive);
     }
-    downloader::download("whisper", None, &data.join("models"), cancelled, app)?;
-    Ok(())
+    downloader::download(kind, model, &data.join("models"), cancelled, app)
 }
 
 fn self_test(directory: &Path, cancelled: &AtomicBool) -> Result<(), String> {
@@ -111,15 +131,23 @@ fn self_test(directory: &Path, cancelled: &AtomicBool) -> Result<(), String> {
 }
 
 /// Transcribes with the optional engine. `code` is a Riplet language such as `af-ZA`.
-pub fn transcribe(wav: &Path, code: &str, cancelled: &AtomicBool) -> Result<String, String> {
-    let installed = require(code)?;
+pub fn transcribe(
+    model: &Path,
+    wav: &Path,
+    code: &str,
+    cancelled: &AtomicBool,
+) -> Result<String, String> {
+    let installed = require(model, code)?;
     run(&installed, wav, code, cancelled)
 }
 
-fn require(code: &str) -> Result<Installed, String> {
+fn require(model: &Path, code: &str) -> Result<Installed, String> {
     model_config::data_directory()
-        .and_then(|data| find(&data))
+        .and_then(|data| find(&data, model))
         .ok_or_else(|| {
+            if !languages::needs_whisper(code) {
+                return "Whisper is not ready. Download a Whisper model in Settings → Models.".into();
+            }
             let name = languages::find(code).map_or("This language", |language| language.name);
             format!("{name} needs an extra download. Open Settings → Recording.")
         })
@@ -149,7 +177,7 @@ fn run(
         .arg(installed.model.file_name().unwrap_or_default())
         .arg("-f")
         .arg(recording.file_name().unwrap_or_default())
-        .args(["-l", code.split('-').next().unwrap_or(code)])
+        .args(["-l", whisper_language(code)])
         .args(["-t", &threads.to_string()])
         // One reading instead of five. The accuracy in the pull request was measured like this.
         .args(["--beam-size", "1", "--best-of", "1"])
@@ -164,6 +192,13 @@ fn run(
     Ok(joined(&output))
 }
 
+pub(crate) fn whisper_language(code: &str) -> &str {
+    match code.split('-').next().unwrap_or(code) {
+        "nb" => "no",
+        language => language,
+    }
+}
+
 /// Whisper prints one line per segment, also in the middle of a sentence.
 fn joined(output: &str) -> String {
     output
@@ -176,12 +211,13 @@ fn joined(output: &str) -> String {
 
 /// Waits for the end of the recording and then transcribes all of it.
 pub fn dictate(
+    model: &Path,
     code: &str,
     feed: &AudioFeed,
     stop: &AtomicBool,
     cancelled: &AtomicBool,
 ) -> Result<String, String> {
-    let installed = require(code)?;
+    let installed = require(model, code)?;
     while !stop.load(Ordering::Acquire) {
         if cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
@@ -267,9 +303,25 @@ mod tests {
             .unwrap()
             .set_len(model.size)
             .unwrap();
-        assert!(!installed(temp.path()));
+        assert!(!installed(temp.path(), model));
         fs::write(directory.join("installed.txt"), ENGINE.sha256).unwrap();
-        assert!(installed(temp.path()));
+        assert!(installed(temp.path(), model));
+    }
+
+    #[test]
+    fn whisper_runs_when_the_model_or_the_language_asks_for_it() {
+        let mut settings = Settings {
+            speech_model_path: Some("C:/models/parakeet-tdt-0.6b-v3.q8_0.gguf".into()),
+            ..Settings::default()
+        };
+        assert_eq!(selected(&settings), None);
+        settings.speech_model_path = Some("C:/models/ggml-small-q8_0.bin".into());
+        for language in ["auto", "af-ZA"] {
+            settings.language = language.into();
+            assert!(selected(&settings).unwrap().ends_with("ggml-small-q8_0.bin"));
+        }
+        assert_eq!(whisper_language("nb-NO"), "no");
+        assert_eq!(whisper_language("auto"), "auto");
     }
 
     /// RIPLET_TEST_WHISPER is a folder with the archive, the model and an Afrikaans speech.wav.
@@ -294,7 +346,7 @@ mod tests {
             temp.path().join("models").join(model.file),
         )
         .unwrap();
-        let ready = find(temp.path()).unwrap();
+        let ready = find(temp.path(), &temp.path().join("models").join(model.file)).unwrap();
         let start = std::time::Instant::now();
         let text = run(&ready, &source.join("speech.wav"), "af-ZA", &cancelled).unwrap();
         println!("{:?} {text}", start.elapsed());

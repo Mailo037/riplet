@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { demoModels } from './demoData';
 import { formatBytes } from './format';
 import type { ModelDownloads, SettingsStore } from './hooks';
+import { t } from './i18n';
 import { api, desktopAvailable, errorMessage, type ModelOption } from './ipc';
 import { Button, Reveal } from './ui/base';
 import { useLayers } from './ui/layers';
@@ -20,7 +21,7 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
     let current = true;
     setError(null);
     api.listModels().then((items) => { if (current) setModels(items); })
-      .catch((cause: unknown) => { if (current) setError(`Could not load models: ${errorMessage(cause)}`); })
+      .catch((cause: unknown) => { if (current) setError(t('Could not load models: {reason}', { reason: errorMessage(cause) })); })
       .finally(() => { if (current) setLoadedVersion(completedVersion); });
     return () => { current = false; };
   }, [completedVersion]);
@@ -30,7 +31,9 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
   const custom = !!settings && (!/^nemo-speech(\.exe)?$/.test(settings.asr_binary) || !/^llama-(server|cli)(\.exe)?$/.test(settings.llama_binary));
   const selected = (model: ModelOption) => settings?.[model.kind === 'speech' ? 'speech_model_path' : 'text_model_path'] === model.path;
   const inUse = enginesReady && pair.length === 2 && pair.every((model) => selected(model) && model.installed && ready?.[model.kind as 'speech' | 'text']);
-  const usable = enginesReady && !!ready?.speech && (!!settings?.fast_mode || ready.text);
+  // A server does the work of the local engine and model.
+  const works = (kind: 'speech' | 'text') => !!ready?.[kind] && (!!settings?.[`${kind}_server`].on || !!engines?.[kind].available);
+  const usable = works('speech') && (!!settings?.fast_mode || works('text'));
   const running = active === 'pair';
   // Right after a download the old answers are still here. Wait for the new ones.
   const fresh = !desktopAvailable || (!!engines && store.checkedVersion === completedVersion && loadedVersion === completedVersion);
@@ -48,14 +51,14 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
   // The engine setup does not report its size, so there is no number until the models start.
   const percent = running && progress && size ? Math.floor(100 * done / size) : null;
 
-  const status = !running ? '' : !progress ? 'Preparing' : checking ? 'Checking' : 'Downloading';
+  const status = !running ? '' : !progress ? t('Preparing') : checking ? t('Checking') : t('Downloading');
 
   async function start(cpuOnly = false) {
     const changing = pair.some((model) => !selected(model) && settings?.[model.kind === 'speech' ? 'speech_model_path' : 'text_model_path']);
     if (changing && !await confirm({
-      title: 'Switch to the recommended models?',
-      text: `Riplet will use ${pair.map((model) => model.label).join(' + ')} after checking both files. Your current files will stay on this PC.`,
-      action: 'Switch models',
+      title: t('Switch to the recommended models?'),
+      text: t('Riplet will use {models} after checking both files. Your current files will stay on this PC.', { models: pair.map((model) => model.label).join(' + ') }),
+      action: t('Switch models'),
     })) return;
     await downloads.install(cpuOnly, store.save);
   }
@@ -63,15 +66,15 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
   return {
     models, pair, stage, percent, status, remaining, enginesReady, custom, inUse, error, start,
     canStart: stage === 'needed' && active === null && downloads.listening && pair.length === 2 && (!custom || enginesReady),
-    canUseCpu: stage === 'needed' && !enginesReady && !custom && /engine setup failed/i.test(downloads.error ?? ''),
+    canUseCpu: stage === 'needed' && !enginesReady && !custom && /engine setup failed/i.test(downloads.cause ?? ''),
   } as const;
 }
 
 export type Setup = ReturnType<typeof useSetup>;
 
 export function setupAction(setup: Setup) {
-  if (setup.stage === 'checking') return 'Checking';
-  return setup.remaining ? `Download ${formatBytes(setup.remaining)}` : 'Finish setup';
+  if (setup.stage === 'checking') return t('Checking');
+  return setup.remaining ? t('Download {size}', { size: formatBytes(setup.remaining) }) : t('Finish setup');
 }
 
 export function SetupProgress({ setup, downloads }: { setup: Setup; downloads: ModelDownloads }) {
@@ -80,9 +83,9 @@ export function SetupProgress({ setup, downloads }: { setup: Setup; downloads: M
     <div className="setup-line">
       <span role="status">{status}</span>
       <span className="setup-percent">{percent !== null && `${percent}%`}</span>
-      <Button disabled={downloads.canceling} onClick={() => void downloads.cancel()}>{downloads.canceling ? 'Stopping' : 'Cancel'}</Button>
+      <Button disabled={downloads.canceling} onClick={() => void downloads.cancel()}>{downloads.canceling ? t('Stopping') : t('Cancel')}</Button>
     </div>
-    <div className="progress" role="progressbar" aria-label="Setup" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
+    <div className="progress" role="progressbar" aria-label={t('Setup')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
       <span className={percent === null ? 'unknown' : ''} style={{ width: `${percent ?? 100}%` }} />
     </div>
   </div>;
@@ -93,13 +96,13 @@ export function SetupCard({ setup, downloads, photo }: { setup: Setup; downloads
   const running = setup.stage === 'running';
   const open = running || (setup.stage === 'needed' && setup.pair.length === 2 && downloads.active === null);
   return <Reveal open={open}>
-    <section className={photo ? 'nature-card setup-card' : 'tile setup-card'} aria-label="Recommended setup">
+    <section className={photo ? 'nature-card setup-card' : 'tile setup-card'} aria-label={t('Recommended setup')}>
       {photo && <>
         <img className="nature-card-media" src="/cards/card-moss.jpg" alt="" />
         <img className="nature-card-media blurred" src="/cards/card-moss.jpg" alt="" style={{ opacity: running ? 1 - (setup.percent ?? 0) / 100 : 0 }} />
       </>}
-      <h2>{running ? 'Setting up Riplet' : 'Get Riplet ready'}</h2>
-      {!running && <p>One download, then you can start.</p>}
+      <h2>{running ? t('Setting up Riplet') : t('Get Riplet ready')}</h2>
+      {!running && <p>{t('One download, then you can start.')}</p>}
       {running ? <SetupProgress setup={setup} downloads={downloads} />
         : <div className="nature-card-actions"><Button kind="main" disabled={!setup.canStart} onClick={() => void setup.start()}>{setupAction(setup)}</Button></div>}
     </section>

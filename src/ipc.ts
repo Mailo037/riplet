@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { translate, type AppLanguage } from './i18n';
 
 export interface Review {
   id: string;
@@ -17,6 +18,8 @@ export interface Snapshot {
   paused?: boolean;
   review?: Review | null;
   mode?: string;
+  // Why there are no words yet: the engine loads, or it reads everything at the end.
+  words?: 'loading' | 'live' | 'after';
   phase: string;
   raw_transcript: string;
   final_text: string;
@@ -55,7 +58,11 @@ export interface DictionaryEntry {
 // The edge or corner of the screen where the small bar rests.
 export type Dock = 'top-left' | 'top' | 'top-right' | 'left' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
 
+// Models on another computer. The API key is not here: Windows keeps it, and only Rust reads it.
+export interface ServerConnection { on: boolean; url: string; model: string }
+
 export interface Settings {
+  app_language: AppLanguage;
   language: string;
   microphone: string | null;
   shortcut: string;
@@ -80,6 +87,8 @@ export interface Settings {
   voice_edit: boolean;
   learn_corrections: boolean;
   app_styles: Record<string, 'formal' | 'chat' | 'verbatim' | 'default'>;
+  speech_server: ServerConnection;
+  text_server: ServerConnection;
 }
 
 export interface ModelStatus {
@@ -107,6 +116,8 @@ export interface ModelOption {
   size: number;
   path: string;
   recommended: boolean;
+  // Missing if the model knows every language.
+  languages?: string[] | null;
   installed: boolean;
   active: boolean;
 }
@@ -120,11 +131,15 @@ export interface ModelDownloadProgress {
 
 export const desktopAvailable = isTauri();
 
-export function errorMessage(error: unknown): string {
+// As it was sent, in English. Only for comparing; `errorMessage` is for people.
+export function rawMessage(error: unknown): string {
   if (typeof error === 'string') return error;
   if (error instanceof Error) return error.message;
   return 'An unexpected desktop error occurred. Try again.';
 }
+
+export const errorMessage = (error: unknown) => translate(rawMessage(error));
+export const isCancelled = (error: unknown) => /cancel/i.test(rawMessage(error));
 
 export const api = {
   checkForUpdates: () => check({ timeout: 20000 }),
@@ -132,6 +147,8 @@ export const api = {
     update.downloadAndInstall(undefined, { timeout: 300000 }),
   minimizeWindow: () => getCurrentWindow().minimize(),
   closeWindow: () => getCurrentWindow().close(),
+  // The language of the app, already decided if the setting follows Windows.
+  getAppLanguage: () => invoke<string>('get_app_language'),
   pauseDictation: () => invoke<void>('pause_dictation'),
   finishReview: (id: string, accept: boolean) => invoke<void>('finish_review', { id, accept }),
   importAudio: (path?: string) => invoke<void>('import_audio', { path: path ?? null }),
@@ -191,6 +208,10 @@ export const api = {
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
   listMicrophones: () => invoke<string[]>('list_microphones'),
   testMicrophone: (microphone: string | null) => invoke<{ peak: number; audio_detected: boolean }>('test_microphone', { microphone }),
+  // Checks address and key, and returns the address as it has to be saved.
+  connectServer: (url: string, key: string | null) => invoke<{ url: string; models: string[] }>('connect_server', { url, key }),
+  hasServerKey: (url: string) => invoke<boolean>('has_server_key', { url }),
+  forgetServerKey: (url: string) => invoke<void>('forget_server_key', { url }),
   getModelStatus: () => invoke<ModelStatus>('get_model_status'),
   getRuntimeStatus: () => invoke<RuntimeStatus>('get_runtime_status'),
   installRuntimes: (cpuOnly: boolean, pair: boolean) => invoke<[string, string] | null>('install_local_runtimes', { cpuOnly, pair }),

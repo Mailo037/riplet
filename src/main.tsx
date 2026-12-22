@@ -4,6 +4,8 @@ import '@fontsource-variable/figtree/wght.css';
 import '@fontsource-variable/figtree/wght-italic.css';
 import App from './App';
 import { applyTheme } from './hooks';
+import { loadLanguage, useLanguage } from './i18n';
+import { api, desktopAvailable } from './ipc';
 import { Overlay } from './Overlay';
 import { Scratchpad } from './Scratchpad';
 import { useStickyTooltips } from './stickyTooltips';
@@ -38,11 +40,26 @@ const blockBrowserShortcuts = (event: KeyboardEvent) => {
 window.addEventListener('keydown', blockBrowserShortcuts, true);
 window.addEventListener('contextmenu', (event) => event.preventDefault(), true);
 
+// The web view itself always reports English, so Rust says which language to use.
+// A hidden window sleeps and may have missed a change, so it asks again when it wakes up.
+const readLanguage = () => (desktopAvailable ? api.getAppLanguage() : Promise.resolve(navigator.language))
+  .then(loadLanguage).catch(() => { /* The texts stay in the language they have. */ });
+if (desktopAvailable) {
+  api.onSettingsChange(() => void readLanguage()).catch(() => { /* It still asks on waking up. */ });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void readLanguage(); });
+}
+
 function Window() {
   useStickyTooltips();
+  useLanguage();
   return <LayersProvider>{view === 'scratchpad' ? <Scratchpad /> : <App />}</LayersProvider>;
 }
 
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>{view === 'overlay' ? <Overlay /> : <Window />}</React.StrictMode>,
-);
+function Bar() {
+  useLanguage();
+  return <Overlay />;
+}
+
+void readLanguage().finally(() => createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>{view === 'overlay' ? <Bar /> : <Window />}</React.StrictMode>,
+));

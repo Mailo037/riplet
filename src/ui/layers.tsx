@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { t } from '../i18n';
 import { Button, Scroll } from './base';
 import { Icon, type IconName } from './Icon';
 
@@ -135,7 +136,7 @@ export function LayersProvider({ children }: { children: ReactNode }) {
     }}>
       <div className="question" role="alertdialog" aria-modal="true" aria-labelledby="question-title" aria-describedby="question-text">
         <strong id="question-title">{question.title}</strong><p id="question-text">{question.text}</p>
-        <div className="actions"><Button ref={keepRef} onClick={() => reply(false)}>Keep</Button><Button ref={doRef} kind="danger" onClick={() => reply(true)}>{question.action}</Button></div>
+        <div className="actions"><Button ref={keepRef} onClick={() => reply(false)}>{t('Keep')}</Button><Button ref={doRef} kind="danger" onClick={() => reply(true)}>{question.action}</Button></div>
       </div>
     </div>
     <div className={`toast ${note.open ? 'on' : ''}`} role="status">{note.text}</div>

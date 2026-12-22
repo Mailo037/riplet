@@ -1,5 +1,6 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from './i18n';
 import { api, desktopAvailable, errorMessage, type Note } from './ipc';
 
 // The first window only hides when it is closed, and starts with the latest note. Every further one ends.
@@ -49,7 +50,7 @@ export function useNotes(setError: (message: string | null) => void) {
       } catch (cause) {
         // Newer text wins. Everything else waits for the next try.
         for (const [note, content] of changes) if (!unsaved.current.has(note)) unsaved.current.set(note, content);
-        setSaveError(`Could not save: ${errorMessage(cause)}`);
+        setSaveError(t('Could not save: {reason}', { reason: errorMessage(cause) }));
         return;
       }
       await reload().catch(() => { /* The note itself is saved. */ });
@@ -97,7 +98,7 @@ export function useNotes(setError: (message: string | null) => void) {
       .catch((cause: unknown) => setError(`${failure}: ${errorMessage(cause)}`));
   }, [reload, setError]);
 
-  const pin = useCallback((id: number, pinned: boolean) => run('Could not pin', () => api.pinNote(id, pinned)), [run]);
+  const pin = useCallback((id: number, pinned: boolean) => run(t('Could not pin'), () => api.pinNote(id, pinned)), [run]);
 
   // Deletes any note and returns what brings it back. In place of the one on screen, the note below opens.
   const remove = useCallback((id: number | null) => {
@@ -106,8 +107,8 @@ export function useNotes(setError: (message: string | null) => void) {
     const pinned = !!list[at]?.pinned;
     if (id !== null && id !== note.id) {
       let content = '';
-      run('Could not delete', async () => { content = await api.getNote(id); await api.deleteNote(id); });
-      return () => run('Could not restore', async () => {
+      run(t('Could not delete'), async () => { content = await api.getNote(id); await api.deleteNote(id); });
+      return () => run(t('Could not restore'), async () => {
         if (!content) return;
         await api.saveNote(id, content);
         if (pinned) await api.pinNote(id, true);
@@ -117,7 +118,7 @@ export function useNotes(setError: (message: string | null) => void) {
     unsaved.current.delete(note);
     const next = at < 0 ? list[0] : list[at + 1] ?? list[at - 1];
     show({ id: null }, '');
-    run('Could not delete', async () => { if (note.id !== null) await api.deleteNote(note.id); });
+    run(t('Could not delete'), async () => { if (note.id !== null) await api.deleteNote(note.id); });
     if (next) void select(next.id, false);
     return () => {
       void flush();

@@ -1,26 +1,30 @@
-/* One photo, one thing at a time. A step starts blurred and gets sharp when it is done. */
+/* One photo, one thing at a time. A step starts blurred and gets sharp when it is done.
+   Big things move with opacity or transform only: a live blur of the whole window drops frames. */
 .onboarding { --scene: 480ms; position: relative; isolation: isolate; margin: 0 var(--s2) var(--s2); overflow: hidden; border-radius: var(--radius); background: #101512; color: white; }
-.onboarding-scene { position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity 700ms ease-out; }
-.onboarding-scene.on { opacity: 1; }
+/* The new photo fades in on top. The old one stays below until then, so it never gets dark in between. */
+.onboarding-scene { position: absolute; inset: 0; z-index: -2; opacity: 0; transition: opacity 0s 700ms; will-change: opacity; }
+.onboarding-scene.on { z-index: -1; opacity: 1; transition: opacity 700ms ease-out; }
 .onboarding-scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.onboarding-scene .blurred { filter: blur(32px) saturate(1.15); scale: 1.12; transition: opacity 900ms ease-out; }
+/* Blurred beforehand: 320 px wide with an 8 px blur, saturation 1.15. */
+.onboarding-scene .blurred { transition: opacity 900ms ease-out; will-change: opacity; }
 /* Keeps white text readable on the sharp photo too. */
 .onboarding-scene::after { content: ''; position: absolute; inset: 0; background: radial-gradient(75% 65% at 50% 48%, #101512b8, #10151266 70%, #1015124d); transition: opacity 900ms ease-out; }
-.onboarding-scene.clear:not(.welcome)::after { opacity: .72; }
-.onboarding-scene.welcome::after { background: linear-gradient(20deg, #101512d9 8%, #10151266 42%, transparent 68%); }
+.onboarding-scene.clear:not(.first)::after { opacity: .72; }
+.onboarding-scene.first::after { background: linear-gradient(20deg, #101512d9 8%, #10151266 42%, transparent 68%); }
 
 @keyframes sharpen { from { opacity: 0; filter: blur(16px); } }
 .sharpen { animation: sharpen var(--scene) ease-out both; }
 .onboarding h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -.03em; text-wrap: balance; }
 .onboarding h1:focus { box-shadow: none; }
 .onboarding .button { height: 44px; padding-inline: var(--s5); }
-.onboarding .button:not(.main) { background: #ffffff26; color: white; backdrop-filter: blur(20px); }
+.onboarding .button:not(.main) { background: #ffffff26; color: white; }
 .onboarding .button:not(.main):hover:not(:disabled) { background: #ffffff40; }
 .onboarding-welcome { position: absolute; left: 40px; bottom: 40px; }
 .stage-action { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); min-height: 44px; }
 .onboarding-welcome .stage-action { justify-content: flex-start; margin-top: var(--s5); }
 
-.onboarding-stage { position: absolute; inset: 0 0 60px; display: grid; place-items: center; padding: 0 var(--s6); animation: sharpen var(--scene) ease-out both; }
+.onboarding-stage { position: absolute; inset: 0 0 60px; display: grid; place-items: center; padding: 0 var(--s6); }
+.stage > :not(h1) { animation: rise var(--scene) var(--ease); }
 .stage { width: 100%; display: grid; justify-items: center; gap: var(--s6); text-align: center; }
 .stage h1 span { display: inline-block; font-variant-numeric: tabular-nums; }
 .stage-error { position: absolute; inset: auto var(--s6) var(--s3); margin-inline: auto; max-width: 52ch; color: #ffd0c8; overflow-wrap: anywhere; }
@@ -45,12 +49,12 @@
 .stage-try.worked p { opacity: 1; filter: none; }
 .stage-try.worked .keys { opacity: 0; filter: blur(16px); scale: .9; }
 .stage-try textarea { position: absolute; width: 1px; height: 1px; opacity: 0; resize: none; }
-.onboarding .key { min-width: 88px; height: 76px; font-size: var(--count); background: #ffffff2e; box-shadow: 0 4px 0 #ffffff1f; backdrop-filter: blur(20px); }
+.onboarding .key { min-width: 88px; height: 76px; font-size: var(--count); background: #ffffff2e; box-shadow: 0 4px 0 #ffffff1f; }
 .onboarding .keys { gap: var(--s3); }
 .onboarding .keys.down .key { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 48px color-mix(in srgb, var(--accent) 55%, transparent); transform: translateY(4px); }
 
 .onboarding-footer { position: absolute; inset: auto var(--s4) var(--s3); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
-.onboarding-footer .button.button { justify-self: start; height: var(--control); padding-inline: var(--s3); background: none; backdrop-filter: none; font-weight: 500; opacity: .75; }
+.onboarding-footer .button.button { justify-self: start; height: var(--control); padding-inline: var(--s3); background: none; font-weight: 500; opacity: .75; }
 .onboarding-footer .button.button:hover { opacity: 1; background: #ffffff1f; }
 .onboarding-footer .button:last-child { justify-self: end; }
 .onboarding-footer ol { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
