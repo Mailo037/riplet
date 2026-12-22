@@ -2,7 +2,9 @@
 
 **Offline voice typing for Windows, Mac, Linux and Android.**
 
-[Download Riplet](https://github.com/Mailo037/riplet/releases/latest) for Windows x64, a Mac with Apple silicon, Linux x64 or Android · [First-time setup](docs/getting-started.md)
+[Download Riplet](https://github.com/Mailo037/riplet/releases/latest) for Windows x64, a Mac with Apple silicon (beta), Linux x64 (beta) or Android · [First-time setup](docs/getting-started.md)
+
+Riplet for Mac and Linux is in beta. Both were tested on cloud computers only, so please [report](https://github.com/Mailo037/riplet/issues) what doesn’t work.
 
 Put your cursor in an email, a chat, or a document. Hold **Ctrl+Win** while speaking and release to finish. For hands-free recording, double-tap **Ctrl+Win**, then press it once or click Stop to finish. On a Mac the keys are **⌃ control** and **⌘ command**, on Linux [it depends on the desktop](docs/getting-started.md#install-on-linux). Riplet adds punctuation, removes filler words, and types the result where you left your cursor.
 
