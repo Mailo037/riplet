@@ -1,3 +1,4 @@
+import { languageLabel, languages } from './languages';
 import type { MenuItem } from './ui/layers';
 
 // What the text model can translate into. Spoken languages are a list of their own.
@@ -25,6 +26,11 @@ export const translationLanguages: Pick<MenuItem, 'label' | 'action'>[] = [
   { label: 'Turkish', action: 'Türkçe' },
   { label: 'Ukrainian', action: 'Українська' },
 ];
+
+// For people. The languages here are all among the spoken ones.
+export function translationName(label: string) {
+  return languageLabel(languages.find((language) => language.label.startsWith(label))?.value ?? label);
+}
 
 const KEY = 'riplet-scratchpad-language';
 

@@ -1,4 +1,5 @@
 use crate::audio::AudioFeed;
+use crate::model_config::SpeechKind;
 use crate::storage::Settings;
 use serde_json::{json, Value};
 use std::net::{TcpListener, TcpStream};
@@ -8,6 +9,18 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tungstenite::{client as websocket_client, Message};
+
+/// Tells the person why no words are on the screen yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Words {
+    /// The engine is still loading. Everything said meanwhile is kept.
+    #[default]
+    Loading,
+    Live,
+    /// This engine reads the whole recording at its end.
+    After,
+}
 
 pub struct SpeechStream {
     stop: Arc<AtomicBool>,
@@ -20,13 +33,15 @@ impl SpeechStream {
         settings: Settings,
         feed: AudioFeed,
         cancelled: Arc<AtomicBool>,
+        words: impl FnMut(Words) + Send + 'static,
         partial: impl FnMut(String) + Send + 'static,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_worker = stop.clone();
         let cancelled_worker = cancelled.clone();
-        let worker =
-            thread::spawn(move || run(settings, feed, &stop_worker, &cancelled_worker, partial));
+        let worker = thread::spawn(move || {
+            run(settings, feed, &stop_worker, &cancelled_worker, words, partial)
+        });
         Self {
             stop,
             cancelled,
@@ -101,10 +116,82 @@ pub fn expire_warm_server() {
     }
 }
 
-struct ServerLease {
+/// Starts the speech engine before it is needed, for **Keep models loaded → Always**.
+pub fn keep_ready(settings: &Settings) {
+    // An engine that cannot start is not tried again every moment.
+    static TRIED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+    if settings.speech_server.on {
+        return;
+    }
+    let Some(model) = settings.speech_model_path.as_deref() else {
+        return;
+    };
+    let kind = crate::model_config::speech_engine(model);
+    if kind == SpeechKind::Whisper || !std::path::Path::new(model).is_file() {
+        return;
+    }
+    let running = WARM_SERVER.get().is_some_and(|cache| {
+        cache.lock().is_ok_and(|mut slot| {
+            slot.as_mut()
+                .is_some_and(|(server, _)| matches!(server.child.try_wait(), Ok(None)))
+        })
+    });
+    let generation = CACHE_GENERATION.load(Ordering::Acquire);
+    let Ok(mut tried) = TRIED.lock() else { return };
+    let recent = tried
+        .is_some_and(|(at, time)| at == generation && time.elapsed() < Duration::from_secs(60));
+    if running || recent {
+        return;
+    }
+    *tried = Some((generation, Instant::now()));
+    drop(tried);
+    let result = acquire_server(settings, model, &AtomicBool::new(false))
+        .map_err(Failure::Fatal)
+        .and_then(|mut lease| {
+            let (port, key) = lease.address()?;
+            // A dictation may take the engine from here on, even while it is still loading.
+            lease.keep(settings.warm_minutes);
+            drop(lease);
+            wait_ready(port, || Ok(()))?;
+            // The very first request can take seconds, for example after a driver update.
+            if kind == SpeechKind::Pieces {
+                return crate::pieces::warm_up(port, &key);
+            }
+            let feed = AudioFeed::new(vec![0; 16_000], 16_000)?;
+            stream(
+                &mut connect_socket(port, &key)?,
+                settings,
+                &feed,
+                &AtomicBool::new(true),
+                &AtomicBool::new(false),
+                &mut 0,
+                |_| {},
+            )
+            .map(|_| ())
+        });
+    if let Err(error) = result {
+        eprintln!("Could not prepare the speech engine: {error:?}");
+    }
+}
+
+pub(crate) struct ServerLease {
     server: Option<Server>,
     warm_minutes: u32,
     generation: u64,
+}
+
+impl ServerLease {
+    pub(crate) fn address(&self) -> Result<(u16, String), Failure> {
+        let server = self
+            .server
+            .as_ref()
+            .ok_or("The local speech engine is unavailable.")?;
+        Ok((server.port, server.key.clone()))
+    }
+    /// Without this the engine ends together with the lease.
+    pub(crate) fn keep(&mut self, minutes: u32) {
+        self.warm_minutes = minutes;
+    }
 }
 
 impl Drop for ServerLease {
@@ -160,7 +247,7 @@ impl Transcript {
 
 /// Losing the engine is not the end of a recording: every sample is still in the feed.
 #[derive(Debug)]
-enum Failure {
+pub(crate) enum Failure {
     Lost(&'static str),
     Fatal(String),
 }
@@ -177,32 +264,58 @@ impl From<&str> for Failure {
 
 type Socket = tungstenite::WebSocket<TcpStream>;
 
-const RESTARTS: u32 = 2;
+pub(crate) const RESTARTS: u32 = 2;
 
 fn run(
     settings: Settings,
     feed: AudioFeed,
     stop: &AtomicBool,
     cancelled: &AtomicBool,
+    mut words: impl FnMut(Words),
     mut partial: impl FnMut(String),
 ) -> Result<String, String> {
-    if crate::languages::needs_whisper(&settings.language) {
-        return crate::whisper::dictate(&settings.language, &feed, stop, cancelled);
+    if settings.speech_server.on {
+        words(Words::After);
+        let server = &settings.speech_server;
+        return crate::remote::dictate(server, &settings.language, &feed, stop, cancelled, partial);
+    }
+    if let Some(model) = crate::whisper::selected(&settings) {
+        words(Words::After);
+        return crate::whisper::dictate(&model, &settings.language, &feed, stop, cancelled);
     }
     let model = settings
         .speech_model_path
         .as_deref()
         .ok_or("Set up the speech model in Settings first.")?;
+    if crate::model_config::speech_engine(model) == SpeechKind::Pieces {
+        return crate::pieces::transcribe(
+            &settings,
+            model,
+            &feed,
+            stop,
+            cancelled,
+            || words(Words::Live),
+            partial,
+        );
+    }
     let (text, mut lease) = transcribe(
-        || open_session(&settings, model, cancelled),
+        || {
+            let lease = ready_server(&settings, model, cancelled)?;
+            let (port, key) = lease.address()?;
+            let socket = connect_socket(port, &key)?;
+            words(Words::Live);
+            Ok((socket, lease))
+        },
         &settings,
         &feed,
         stop,
         cancelled,
+        // Cancelling is not the engine's fault. The next try can start right away.
+        |mut lease| lease.keep(settings.warm_minutes),
         |text| partial(text),
     )?;
-    // Only an engine that finished its work is worth keeping.
-    lease.warm_minutes = settings.warm_minutes;
+    // Only an engine that did its work is worth keeping.
+    lease.keep(settings.warm_minutes);
     Ok(text)
 }
 
@@ -214,6 +327,7 @@ fn transcribe<L>(
     feed: &AudioFeed,
     stop: &AtomicBool,
     cancelled: &AtomicBool,
+    mut unfinished: impl FnMut(L),
     mut partial: impl FnMut(String),
 ) -> Result<(String, L), String> {
     let mut restarts = 0;
@@ -241,7 +355,15 @@ fn transcribe<L>(
                 },
             );
             shown = shown.max(length);
-            result.map(|text| (text, lease))
+            match result {
+                Ok(text) => Ok((text, lease)),
+                Err(error) => {
+                    if matches!(&error, Failure::Fatal(message) if message == "Cancelled") {
+                        unfinished(lease);
+                    }
+                    Err(error)
+                }
+            }
         });
         let reason = match result {
             Ok(done) => return Ok(done),
@@ -267,46 +389,47 @@ fn transcribe<L>(
     }
 }
 
-fn open_session(
+/// An engine that has loaded its model.
+pub(crate) fn ready_server(
     settings: &Settings,
     model: &str,
     cancelled: &AtomicBool,
-) -> Result<(Socket, ServerLease), Failure> {
+) -> Result<ServerLease, Failure> {
     let mut lease = acquire_server(settings, model, cancelled)?;
-    let server = lease
-        .server
-        .as_mut()
-        .ok_or("The local speech engine is unavailable.")?;
-    let port = server.port;
-    let key = server.key.clone();
-    let client = crate::inference::readiness_client()?;
-    let deadline = Instant::now() + Duration::from_secs(180);
-    loop {
+    let (port, _) = lease.address()?;
+    wait_ready(port, || {
         if cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
-        if server
-            .child
-            .try_wait()
-            .map_err(|e| e.to_string())?
-            .is_some()
-        {
-            return Err("The speech engine stopped. Install a NeMo-Speech.cpp runtime with HTTP server support.".into());
+        let running = lease
+            .server
+            .as_mut()
+            .is_some_and(|server| matches!(server.child.try_wait(), Ok(None)));
+        if running {
+            return Ok(());
         }
+        Err("The speech engine stopped. Install a NeMo-Speech.cpp runtime with HTTP server support.".into())
+    })?;
+    Ok(lease)
+}
+
+fn wait_ready(port: u16, mut check: impl FnMut() -> Result<(), Failure>) -> Result<(), Failure> {
+    let client = crate::inference::readiness_client()?;
+    let deadline = Instant::now() + Duration::from_secs(180);
+    loop {
+        check()?;
         if client
             .get(format!("http://127.0.0.1:{port}/ready"))
             .send()
             .is_ok_and(|r| r.status().is_success())
         {
-            break;
+            return Ok(());
         }
         if Instant::now() >= deadline {
             return Err("The speech model took too long to load.".into());
         }
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(20));
     }
-    let socket = connect_socket(port, &key)?;
-    Ok((socket, lease))
 }
 
 fn stream(
@@ -451,11 +574,13 @@ fn acquire_server(
     }
     // Riplet sends a single microphone stream. The managed server defaults
     // to batching concurrent clients and warming up with synthetic audio.
+    // An idle connection holds an HTTP thread for 5 seconds. With only 2 of
+    // them a new dictation could wait that long for its first word.
     if runtime.backend.is_some() {
         command.args([
             "--no-warmup",
             "--threads",
-            "2",
+            "4",
             "--asr.backend.threads",
             "2",
         ]);
@@ -636,6 +761,7 @@ mod tests {
                 &stop,
                 &cancelled,
                 |_| {},
+                |_| {},
             )
             .unwrap()
         };
@@ -659,6 +785,7 @@ mod tests {
             &feed,
             &stop,
             &cancelled,
+            |_| {},
             |_| {},
         );
         assert!(result.is_err());

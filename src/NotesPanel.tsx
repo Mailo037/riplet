@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { formatAgo } from './format';
+import { t } from './i18n';
 import type { Note } from './ipc';
 import { IconButton } from './ui/base';
 import { Icon } from './ui/Icon';
@@ -32,10 +33,10 @@ export function NotesPanel({ open, notes, current, query, locked, onSearch, onSe
 
   return <>
     <div className="pad-shade" onPointerDown={onClose} />
-    <aside className="pad-notes" aria-label="Notes" inert={!open} onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
+    <aside className="pad-notes" aria-label={t('Notes')} inert={!open} onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
       <div className="search">
         <Icon name="search" size={17} />
-        <input ref={field} className="field" type="text" aria-label="Search notes" placeholder="Search" value={query} onChange={(event) => onSearch(event.target.value)} />
+        <input ref={field} className="field" type="text" aria-label={t('Search notes')} placeholder={t('Search')} value={query} onChange={(event) => onSearch(event.target.value)} />
       </div>
       <nav>
         {notes.map((note) => <div key={note.id} ref={(row) => { if (row) rows.current.set(note.id, row); else rows.current.delete(note.id); }}
@@ -44,13 +45,13 @@ export function NotesPanel({ open, notes, current, query, locked, onSearch, onSe
             <span>{note.title}</span><small>{formatAgo(note.updated_at)}</small>
           </button>
           <div className="pad-row-actions">
-            {note.id !== current && <IconButton icon="popout" size={16} label="Open in new window" onClick={() => onWindow(note.id)} />}
+            {note.id !== current && <IconButton icon="popout" size={16} label={t('Open in new window')} onClick={() => onWindow(note.id)} />}
             {/* The row is gone afterwards, so the focus needs a new home. */}
-            <IconButton icon="trash" size={16} label="Delete" disabled={locked} onClick={() => { field.current?.focus({ preventScroll: true }); onDelete(note.id); }} />
-            <IconButton className="pad-row-pin" icon={note.pinned ? 'pinned' : 'pin'} size={16} label={note.pinned ? 'Unpin' : 'Pin to top'} aria-pressed={note.pinned} onClick={() => onPin(note)} />
+            <IconButton icon="trash" size={16} label={t('Delete')} disabled={locked} onClick={() => { field.current?.focus({ preventScroll: true }); onDelete(note.id); }} />
+            <IconButton className="pad-row-pin" icon={note.pinned ? 'pinned' : 'pin'} size={16} label={note.pinned ? t('Unpin') : t('Pin to top')} aria-pressed={note.pinned} onClick={() => onPin(note)} />
           </div>
         </div>)}
-        {!notes.length && <p>{query ? 'Nothing found' : 'No notes yet'}</p>}
+        {!notes.length && <p>{query ? t('Nothing found') : t('No notes yet')}</p>}
       </nav>
     </aside>
   </>;

@@ -4,6 +4,8 @@ use tauri::{
     AppHandle, Manager,
 };
 
+use crate::words::word;
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         crate::windows::set_webview_suspended(&window, false);
@@ -25,12 +27,19 @@ pub fn background_launch() -> bool {
     std::env::args_os().skip(1).any(|arg| arg == "--background")
 }
 
+/// What Riplet does right now, in English.
+static STATUS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let open = MenuItem::with_id(app, "open", word("Open Riplet"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", word("Quit Riplet"), true, None::<&str>)?;
+    Menu::with_items(app, &[&open, &quit])
+}
+
 pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Riplet", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Riplet", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("riplet")
-        .tooltip("Riplet · Ready")
+        .tooltip(format!("Riplet · {}", word("Ready")))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -58,16 +67,28 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn tray_status(app: &AppHandle, status: &str) {
-    static PREVIOUS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-    if let Ok(mut previous) = PREVIOUS.lock() {
+    if let Ok(mut previous) = STATUS.lock() {
         if *previous == status {
             return;
         }
         *previous = status.to_owned();
     }
+    show_status(app, status);
+}
+
+fn show_status(app: &AppHandle, status: &str) {
     if let Some(tray) = app.tray_by_id("riplet") {
-        let _ = tray.set_tooltip(Some(format!("Riplet · {status}")));
+        let _ = tray.set_tooltip(Some(format!("Riplet · {}", word(status))));
     }
+}
+
+/// Shows the menu and the status in the new language of the app.
+pub fn translate_tray(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("riplet"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+    let status = STATUS.lock().map(|s| s.clone()).unwrap_or_default();
+    show_status(app, if status.is_empty() { "Ready" } else { &status });
 }
 
 #[cfg(windows)]
@@ -113,10 +134,16 @@ pub fn pick_audio() -> Result<Option<std::path::PathBuf>, String> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut path = vec![0u16; 32768];
+    let wide = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+    let title = wide(&format!("{}\0", word("Open audio")));
+    let filter = wide(&format!(
+        "{}\0*.wav;*.mp3;*.flac;*.m4a;*.ogg\0\0",
+        word("Audio files")
+    ));
     let mut dialog = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-        lpstrTitle: windows_sys::w!("Open audio"),
-        lpstrFilter: windows_sys::w!("Audio files\0*.wav;*.mp3;*.flac;*.m4a;*.ogg\0"),
+        lpstrTitle: title.as_ptr(),
+        lpstrFilter: filter.as_ptr(),
         lpstrFile: path.as_mut_ptr(),
         nMaxFile: path.len() as u32,
         Flags: OFN_FILEMUSTEXIST

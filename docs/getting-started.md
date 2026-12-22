@@ -14,7 +14,7 @@ To do the same in Settings:
 
 The recommended models are Nemotron 3.5 ASR 0.6B (742 MB) and Qwen3.5 0.8B (533 MB). Allow about 1.27 GB for the models plus engine files. The GPU setup downloads about 54 MB of engines and the CPU setup about 36 MB. Allow about 2 GB of free space in total.
 
-For a smaller setup choose **Engines → CPU only** before downloading models. Open **Model library** to choose individual models. You can install Nemotron by itself and enable **Settings → Writing → Fast mode** for speech-only dictation. For more complex edits or translation, try Qwen3.5 2B (1.28 GB). The 4B and 9B versions are also available. Select **Use** to switch to an installed model or enter compatible paths under **Own files**. Switching keeps your other files.
+For a smaller setup choose **Engines → CPU only** before downloading models. Open **Model library** to choose individual models. You can install Nemotron by itself and enable **Settings → Writing → Fast mode** for speech-only dictation. For more complex edits or translation, try Qwen3.5 2B (1.28 GB). The 4B and 9B versions are also available. The user guide [compares the speech models](usage.md#choose-a-speech-model). Select **Use** to switch to an installed model or enter compatible paths under **Own files**. Switching keeps your other files.
 
 ## Try your first dictation
 

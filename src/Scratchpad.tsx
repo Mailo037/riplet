@@ -2,13 +2,14 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { detectCorrection, type Correction } from './corrections';
 import { useDictation, useTheme } from './hooks';
-import { api, desktopAvailable, errorMessage, type Settings } from './ipc';
+import { locale, t, translate } from './i18n';
+import { api, desktopAvailable, errorMessage, isCancelled, type Settings } from './ipc';
 import { NotesPanel } from './NotesPanel';
 import { phaseDetails } from './phase';
 import { Titlebar } from './Titlebar';
 import { Button, IconButton, loudness, Reveal } from './ui/base';
 import { Icon } from './ui/Icon';
-import { saveLanguage, savedLanguage, translationLanguages } from './translationLanguages';
+import { saveLanguage, savedLanguage, translationLanguages, translationName } from './translationLanguages';
 import { useLayers } from './ui/layers';
 import { useNotes } from './useNotes';
 import './scratchpad.css';
@@ -138,7 +139,7 @@ export function Scratchpad() {
       if (!mounted || !field) return;
       const { selectionStart: from, selectionEnd: to } = field;
       if (!place(fit(value, field.value.slice(0, from), field.value.slice(to)), [from, to])) {
-        setError('Could not insert the text. Find the dictation in History.');
+        setError(t('Could not insert the text. Find the dictation in History.'));
       }
     }).catch(failed);
     return () => {
@@ -170,10 +171,10 @@ export function Scratchpad() {
       const words = await api.listDictionary();
       if (!learn.current) return;
       if (words.some((item) => item.phrase.toLowerCase() === suggestion.phrase.toLowerCase())) {
-        setMessage({ text: 'Already saved. Edit this word in Dictionary.' });
+        setMessage({ text: t('Already saved. Edit this word in Dictionary.') });
       } else {
         await api.upsertDictionary(suggestion.phrase, suggestion.replacement);
-        setMessage({ text: 'Added to Dictionary' });
+        setMessage({ text: t('Added to Dictionary') });
       }
       setSuggestion(null);
     } catch (cause) { setError(errorMessage(cause)); }
@@ -226,12 +227,12 @@ export function Scratchpad() {
 
   async function pin() {
     try { await getCurrentWindow().setAlwaysOnTop(!pinned); setPinned(!pinned); }
-    catch (cause) { setError(`Could not pin: ${errorMessage(cause)}`); }
+    catch (cause) { setError(t('Could not pin: {reason}', { reason: errorMessage(cause) })); }
   }
 
   async function copy() {
     try { await api.copyText(selected || content); setCopied(true); }
-    catch (cause) { setError(`Could not copy: ${errorMessage(cause)}`); }
+    catch (cause) { setError(t('Could not copy: {reason}', { reason: errorMessage(cause) })); }
   }
 
   function fresh() {
@@ -259,7 +260,7 @@ export function Scratchpad() {
   function remove(id: number | null) {
     if (locked) return;
     if (id === store.open.id) fresh();
-    setMessage({ text: 'Deleted', undo: store.remove(id) });
+    setMessage({ text: t('Deleted'), undo: store.remove(id) });
     if (!panel) notes.current?.focus();
   }
 
@@ -271,10 +272,14 @@ export function Scratchpad() {
   }
 
   function pickLanguage(button: HTMLElement) {
-    openMenu(translationLanguages.map((item) => ({
-      ...item, checked: item.label === language,
-      run: () => { saveLanguage(item.label); setPicked(item.label); void improve(item.label); },
-    })), button.getBoundingClientRect());
+    const items = translationLanguages.map(({ label, action }) => {
+      const name = translationName(label);
+      return {
+        label: name, action: action === name ? undefined : action, checked: label === language,
+        run: () => { saveLanguage(label); setPicked(label); void improve(label); },
+      };
+    });
+    openMenu(items.sort((a, b) => a.label.localeCompare(b.label, locale())), button.getBoundingClientRect());
   }
 
   async function improve(into: string | null) {
@@ -288,16 +293,15 @@ export function Scratchpad() {
     setDismissed(null);
     setMessage(null);
     resetCorrection();
-    setRewrite({ range: part, label: into ? 'Translating' : 'Improving' });
+    setRewrite({ range: part, label: into ? t('Translating') : t('Improving') });
     try {
       const result = await api.rewriteText(selected, into);
-      if (notes.current?.value !== old) throw new Error('The text changed meanwhile. Try again.');
-      if (result === selected) setMessage({ text: 'Nothing to change' });
-      else if (!place(result, part)) throw new Error('The new text is too long.');
-      else setMessage({ text: into ? 'Translated' : 'Improved', undo: () => update(old) });
+      if (notes.current?.value !== old) throw new Error(t('The text changed meanwhile. Try again.'));
+      if (result === selected) setMessage({ text: t('Nothing to change') });
+      else if (!place(result, part)) throw new Error(t('The new text is too long.'));
+      else setMessage({ text: into ? t('Translated') : t('Improved'), undo: () => update(old) });
     } catch (cause) {
-      const reason = errorMessage(cause);
-      if (reason !== 'Cancelled') setError(reason);
+      if (!isCancelled(cause)) setError(errorMessage(cause));
     } finally { setRewrite(null); }
   }
 
@@ -349,14 +353,14 @@ export function Scratchpad() {
   useLayoutEffect(() => { if (live) caret.current?.scrollIntoView({ block: 'nearest' }); }, [spoken, live]);
 
   // Several windows need names in the taskbar.
-  const title = content.trimStart().split('\n', 1)[0].slice(0, 60).trim() || 'Riplet scratchpad';
+  const title = content.trimStart().split('\n', 1)[0].slice(0, 60).trim() || t('Riplet scratchpad');
   useEffect(() => { if (desktopAvailable) getCurrentWindow().setTitle(title).catch(() => { /* Only a name. */ }); }, [title]);
 
   const controls = recording;
   const idle = !locked && !!content;
   const step = rewrite?.label ?? (recording || working ? label : null);
   const busyNow = working || !!rewrite;
-  const problem = saveError || error || dictation.error || (own && snapshot?.error) || null;
+  const problem = saveError || error || dictation.error || (own && snapshot?.error && translate(snapshot.error)) || null;
   // Pressing a button must not take the selection away.
   const keep = (event: MouseEvent) => event.preventDefault();
   // Translation is offered once it is on in Settings. The language can be another one here.
@@ -364,32 +368,32 @@ export function Scratchpad() {
 
   const note = problem && problem !== dismissed ? <>
     <span role="alert">{problem}</span>
-    {saveError ? <Button onClick={() => void flush()}>Retry</Button> : <IconButton label="Dismiss" icon="close" onClick={() => setDismissed(problem)} />}
-  </> : snapshot?.review ? <span>Finish the open dictation in Riplet first.</span>
-  : selected && !rewrite && selected.length > rewriteLimit ? <span>Select less text to improve it.</span>
+    {saveError ? <Button onClick={() => void flush()}>{t('Retry')}</Button> : <IconButton label={t('Dismiss')} icon="close" onClick={() => setDismissed(problem)} />}
+  </> : snapshot?.review ? <span>{t('Finish the open dictation in Riplet first.')}</span>
+  : selected && !rewrite && selected.length > rewriteLimit ? <span>{t('Select less text to improve it.')}</span>
   : selected && !rewrite ? <div className="pad-ai">
-    <Button onMouseDown={keep} onClick={() => void improve(null)}>Improve</Button>
+    <Button onMouseDown={keep} onClick={() => void improve(null)}>{t('Improve')}</Button>
     {language && <div className="pad-translate">
-      <Button onMouseDown={keep} onClick={() => void improve(language)}>To {language}</Button>
-      <IconButton icon="chevron" label="Other language" aria-haspopup="menu" onMouseDown={keep} onClick={(event) => pickLanguage(event.currentTarget)} />
+      <Button onMouseDown={keep} onClick={() => void improve(language)}>{t('To {language}', { language: translationName(language) })}</Button>
+      <IconButton icon="chevron" label={t('Other language')} aria-haspopup="menu" onMouseDown={keep} onClick={(event) => pickLanguage(event.currentTarget)} />
     </div>}
   </div>
-  : message ? <><span role="status">{message.text}</span>{message.undo && <Button onClick={() => { message.undo?.(); setMessage(null); notes.current?.focus(); }}>Undo</Button>}</>
+  : message ? <><span role="status">{message.text}</span>{message.undo && <Button onClick={() => { message.undo?.(); setMessage(null); notes.current?.focus(); }}>{t('Undo')}</Button>}</>
   : suggestion ? <>
-    <span className="pad-learn"><small>Save to Dictionary?</small><span>{suggestion.phrase}</span> <Icon name="arrow" size={14} /> <strong>{suggestion.replacement}</strong></span>
-    <Button disabled={adding} onClick={() => void addCorrection()}>Save</Button>
-    <IconButton label="Dismiss" icon="close" disabled={adding} onClick={resetCorrection} />
+    <span className="pad-learn"><small>{t('Save to Dictionary?')}</small><span>{suggestion.phrase}</span> <Icon name="arrow" size={14} /> <strong>{suggestion.replacement}</strong></span>
+    <Button disabled={adding} onClick={() => void addCorrection()}>{t('Save')}</Button>
+    <IconButton label={t('Dismiss')} icon="close" disabled={adding} onClick={resetCorrection} />
   </> : null;
 
   return <div className={`pad ${blank ? 'blank' : ''} ${drawn ? 'live' : ''} ${panel ? 'listing' : ''}`} data-theme={blank ? 'dark' : undefined}>
     <div className="pad-photo" aria-hidden="true"><i /></div>
     <Titlebar notes leading={<>
-      <IconButton icon="sidebar" label="Notes" aria-expanded={panel} onClick={() => setPanel(!panel)} />
-      <IconButton icon="plus" label="New note" disabled={locked || empty} onClick={create} />
-    </>}><IconButton icon={pinned ? 'pinned' : 'pin'} label={pinned ? 'Let go' : 'Keep on top'} aria-pressed={pinned} onClick={() => void pin()} /></Titlebar>
+      <IconButton icon="sidebar" label={t('Notes')} aria-expanded={panel} onClick={() => setPanel(!panel)} />
+      <IconButton icon="plus" label={t('New note')} disabled={locked || empty} onClick={create} />
+    </>}><IconButton icon={pinned ? 'pinned' : 'pin'} label={pinned ? t('Let go') : t('Keep on top')} aria-pressed={pinned} onClick={() => void pin()} /></Titlebar>
     <main className="pad-page">
       <div className="pad-sheet">
-        <textarea ref={notes} aria-label="Note" aria-placeholder="Write or speak" value={content} disabled={text === null} readOnly={!!rewrite} maxLength={limit}
+        <textarea ref={notes} aria-label={t('Note')} aria-placeholder={t('Write or speak')} value={content} disabled={text === null} readOnly={!!rewrite} maxLength={limit}
           onChange={(event) => edit(event.target.value)} />
         {/* A text field cannot style single words, so the same text is drawn on top while new words arrive. */}
         {drawn && <div className="pad-ink" aria-hidden="true">{content.slice(0, from)}{landed
@@ -398,22 +402,22 @@ export function Scratchpad() {
           : <span className="pad-rewrite">{spoken}</span>}<i ref={caret} className={live ? 'pad-caret' : ''} />{content.slice(to)}{'\u200b'}</div>}
       </div>
     </main>
-    <div className="pad-hint" aria-hidden="true"><strong>Write or speak</strong>{settings?.shortcut && <span><kbd>{settings.shortcut.replaceAll('+', ' + ')}</kbd> to dictate</span>}</div>
+    <div className="pad-hint" aria-hidden="true"><strong>{t('Write or speak')}</strong>{settings?.shortcut && <span><kbd>{settings.shortcut.replaceAll('+', ' + ')}</kbd> {t('to dictate')}</span>}</div>
     <footer className="pad-foot">
       <Reveal open={!!note}><div className="pad-note">{note}</div></Reveal>
       <div className={`pad-dock ${controls || idle || rewrite ? '' : 'alone'}`}>
         <IconButton className={`side ${controls || idle ? 'on' : ''}`} inert={!controls && !idle} disabled={controls && busy}
-          icon={controls ? snapshot?.paused ? 'play' : 'pause' : copied ? 'check' : 'copy'} label={controls ? snapshot?.paused ? 'Resume' : 'Pause' : copied ? 'Copied' : selected ? 'Copy selection' : 'Copy all'}
+          icon={controls ? snapshot?.paused ? 'play' : 'pause' : copied ? 'check' : 'copy'} label={controls ? snapshot?.paused ? t('Resume') : t('Pause') : copied ? t('Copied') : selected ? t('Copy selection') : t('Copy all')}
           onMouseDown={keep} onClick={() => void (controls ? dictation.pause() : copy())} />
         <button type="button" className={`button main pad-mic ${recording ? 'recording' : busyNow ? 'working' : empty ? 'first' : ''}`}
-          aria-label={recording ? 'Stop dictation' : step ?? 'Start dictation'}
+          aria-label={recording ? t('Stop dictation') : step ?? t('Start dictation')}
           disabled={!desktopAvailable || text === null || starting || busy || busyNow || (active && !recording) || mode === 'waiting' || !!snapshot?.review}
           onMouseDown={keep} onClick={() => void (recording ? dictation.toggle() : start())}>
           {!busyNow && <Icon name={recording ? 'stop' : 'mic'} size={17} />}
-          {recording && !snapshot?.paused ? <VoiceWave /> : step || empty ? <span key={step ?? 'first'} className="pad-word">{step ?? 'Dictate'}</span> : null}
+          {recording && !snapshot?.paused ? <VoiceWave /> : step || empty ? <span key={step ?? 'first'} className="pad-word">{step ?? t('Dictate')}</span> : null}
         </button>
         <IconButton className={`side ${controls || idle || rewrite ? 'on' : ''}`} inert={!controls && !idle && !rewrite} disabled={controls && busy}
-          icon={controls || rewrite ? 'close' : 'trash'} label={controls ? 'Cancel dictation' : rewrite ? 'Cancel' : 'Delete note'}
+          icon={controls || rewrite ? 'close' : 'trash'} label={controls ? t('Cancel dictation') : rewrite ? t('Cancel') : t('Delete note')}
           onClick={() => { if (controls) void dictation.cancel(); else if (rewrite) void api.cancelRewrite(); else remove(store.open.id); }} />
       </div>
       <span className="pad-status" role="status">{step}</span>

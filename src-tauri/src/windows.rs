@@ -8,7 +8,7 @@ mod implementation {
     pub use audio::DuckGuard;
     pub use desktop::{
         background_launch, install_tray, pick_audio, process_name, set_autostart, single_instance,
-        tray_status,
+        translate_tray, tray_status,
     };
     /// Limits a window to one rectangle of what it draws. Clicks outside it reach the window behind.
     pub fn set_window_area(window: isize, left: i32, top: i32, right: i32, bottom: i32) {
@@ -1206,6 +1206,7 @@ mod implementation {
         Ok(())
     }
     pub fn tray_status(_: &tauri::AppHandle, _: &str) {}
+    pub fn translate_tray(_: &tauri::AppHandle) {}
     pub fn set_webview_suspended(_: &tauri::WebviewWindow, _: bool) {}
     pub fn set_window_webview_suspended(_: &tauri::Window, _: bool) {}
     pub fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {

@@ -1,9 +1,10 @@
 import { useAppUpdate } from './hooks';
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useDictation, useModelDownloads, useSettings, useShowCards, useTheme, useWelcome } from './hooks';
+import { t, type Text } from './i18n';
 import { Onboarding } from './Onboarding';
 import { useSetup } from './Setup';
-import { api, desktopAvailable, errorMessage, type Review } from './ipc';
+import { api, desktopAvailable, errorMessage, isCancelled, type Review } from './ipc';
 import { phaseDetails } from './phase';
 import { DictionaryPage } from './pages/Dictionary';
 import { HistoryPage } from './pages/History';
@@ -20,14 +21,14 @@ import './setup.css';
 
 type Page = 'home' | 'history' | 'insights' | 'dictionary' | 'settings';
 const SIDEBAR_KEY = 'riplet.sidebarCollapsed';
-const pages: { id: Page; label: string; icon: IconName }[] = [
+const pages: { id: Page; label: Text; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'mic' },
   { id: 'history', label: 'History', icon: 'clock' },
   { id: 'insights', label: 'Insights', icon: 'chart' },
   { id: 'dictionary', label: 'Dictionary', icon: 'book' },
 ];
 
-const reviewLabels = {
+const reviewLabels: Record<Review['kind'], [Text, Text, Text]> = {
   edit: ['Review voice edit', 'Selected text', 'Edited text'],
   translate: ['Review translation', 'Original', 'Translation'],
   retry: ['Review new transcript', 'Previous text', 'New transcript'],
@@ -44,7 +45,7 @@ function ReviewDialog({ review }: { review: Review }) {
   const edit = review.kind === 'edit';
   const translation = review.kind === 'translate';
   const compare = review.kind !== 'import' || review.original !== review.result;
-  const action = edit ? 'Replace selection' : review.inserts ? 'Insert translation' : 'Save to History';
+  const action = edit ? t('Replace selection') : review.inserts ? t('Insert translation') : t('Save to History');
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -64,7 +65,7 @@ function ReviewDialog({ review }: { review: Review }) {
     setError(null);
     try {
       await api.finishReview(review.id, accept);
-      if (accept && !review.inserts) toast('Saved to History');
+      if (accept && !review.inserts) toast(t('Saved to History'));
     } catch (cause) {
       // Insertion can succeed even if saving its history entry fails.
       if (dialog.current?.open) setError(errorMessage(cause));
@@ -74,24 +75,24 @@ function ReviewDialog({ review }: { review: Review }) {
   }
   return <dialog ref={dialog} className="review-dialog" aria-labelledby="review-title" aria-describedby="review-hint" onCancel={(event) => event.preventDefault()}>
     <header className="section-heading">
-      <h2 id="review-title">{title}</h2>
-      {(edit || translation) && <span className="badge">Beta</span>}
+      <h2 id="review-title">{t(title)}</h2>
+      {(edit || translation) && <span className="badge">{t('Beta')}</span>}
     </header>
     <p id="review-hint" className={edit ? 'warning' : ''}>
-      {edit ? 'This will replace the selection in your app. Check both versions before continuing.'
-        : translation ? 'Check names, numbers and meaning before you use the translation.'
-        : review.kind === 'retry' ? 'Saving creates a new entry. The original recording and text stay in History.'
-        : 'Save the text to History or copy it. Your audio file stays where it is.'}
+      {edit ? t('This will replace the selection in your app. Check both versions before continuing.')
+        : translation ? t('Check names, numbers and meaning before you use the translation.')
+        : review.kind === 'retry' ? t('Saving creates a new entry. The original recording and text stay in History.')
+        : t('Save the text to History or copy it. Your audio file stays where it is.')}
     </p>
     <div className="review-columns">
-      {compare && <section className="tile"><h3>{original}</h3><p tabIndex={0}>{review.original}</p></section>}
-      <section className="tile"><h3>{result}</h3><p tabIndex={0}>{review.result}</p></section>
+      {compare && <section className="tile"><h3>{t(original)}</h3><p tabIndex={0}>{review.original}</p></section>}
+      <section className="tile"><h3>{t(result)}</h3><p tabIndex={0}>{review.result}</p></section>
     </div>
     <Notice danger message={error} />
     <div className="actions">
-      <Button disabled={busy} icon={copied ? 'check' : 'copy'} onClick={() => void copy()}>{copied ? 'Copied' : 'Copy result'}</Button>
-      <Button disabled={busy} onClick={() => void finish(false)}>Discard</Button>
-      <Button disabled={busy || !review.result.trim()} icon="check" kind="main" onClick={() => void finish(true)}>{busy ? 'Working' : action}</Button>
+      <Button disabled={busy} icon={copied ? 'check' : 'copy'} onClick={() => void copy()}>{copied ? t('Copied') : t('Copy result')}</Button>
+      <Button disabled={busy} onClick={() => void finish(false)}>{t('Discard')}</Button>
+      <Button disabled={busy || !review.result.trim()} icon="check" kind="main" onClick={() => void finish(true)}>{busy ? t('Working') : action}</Button>
     </div>
   </dialog>;
 }
@@ -108,7 +109,7 @@ export default function App() {
   const [showCards, setShowCards] = useShowCards();
   const changeCards = (show: boolean) => {
     setShowCards(show);
-    if (!show) toast('Feature cards hidden. Turn them back on in Settings.');
+    if (!show) toast(t('Feature cards hidden. Turn them back on in Settings.'));
   };
   const hideCards = () => changeCards(false);
   const dictation = useDictation();
@@ -122,7 +123,7 @@ export default function App() {
   const importAudio = useCallback(async (path?: string) => {
     setImporting(true);
     try { await api.importAudio(path); }
-    catch (cause) { if (errorMessage(cause) !== 'Cancelled') toast(errorMessage(cause)); }
+    catch (cause) { if (!isCancelled(cause)) toast(errorMessage(cause)); }
     finally { setImporting(false); }
   }, [toast]);
   useEffect(() => {
@@ -130,10 +131,10 @@ export default function App() {
     let active = true;
     const subscription = api.onAudioDrop((paths) => {
       if (!active) return;
-      if (paths.length !== 1) return toast('Drop one audio file at a time.');
+      if (paths.length !== 1) return toast(t('Drop one audio file at a time.'));
       void importAudio(paths[0]);
     });
-    void subscription.catch(() => { if (active) toast('Use Import audio to open a file.'); });
+    void subscription.catch(() => { if (active) toast(t('Use Import audio to open a file.')); });
     return () => { active = false; void subscription.then((stop) => stop()).catch(() => {}); };
   }, [importAudio, toast]);
   const downloads = useModelDownloads();
@@ -156,11 +157,11 @@ export default function App() {
     if (event.defaultPrevented || (event.target as Element).closest('.menu')) return;
     event.preventDefault();
     openMenu([
-      { label: dictationActive ? 'Stop dictation' : 'Start dictation', detail: 'Record into the app in front', icon: dictationActive ? 'stop' : 'mic', disabled: dictation.busy, run: () => { void dictation.toggle(); } },
-      { label: 'Open scratchpad', icon: 'note', run: () => { api.openScratchpad().catch((cause: unknown) => toast(errorMessage(cause))); } },
-      { label: 'Compact layout', detail: 'Collapse the sidebar', icon: 'sidebar', checked: collapsed, run: () => setCollapsed((value) => !value) },
-      { label: 'Minimize window', icon: 'minimize', run: () => { void api.minimizeWindow().catch((cause: unknown) => toast(`That did not work: ${errorMessage(cause)}`)); } },
-      { label: 'Close Riplet', icon: 'close', danger: true, run: () => { void api.closeWindow().catch((cause: unknown) => toast(`That did not work: ${errorMessage(cause)}`)); } },
+      { label: dictationActive ? t('Stop dictation') : t('Start dictation'), detail: t('Record into the app in front'), icon: dictationActive ? 'stop' : 'mic', disabled: dictation.busy, run: () => { void dictation.toggle(); } },
+      { label: t('Open scratchpad'), icon: 'note', run: () => { api.openScratchpad().catch((cause: unknown) => toast(errorMessage(cause))); } },
+      { label: t('Compact layout'), detail: t('Collapse the sidebar'), icon: 'sidebar', checked: collapsed, run: () => setCollapsed((value) => !value) },
+      { label: t('Minimize window'), icon: 'minimize', run: () => { void api.minimizeWindow().catch((cause: unknown) => toast(t('That did not work: {reason}', { reason: errorMessage(cause) }))); } },
+      { label: t('Close Riplet'), icon: 'close', danger: true, run: () => { void api.closeWindow().catch((cause: unknown) => toast(t('That did not work: {reason}', { reason: errorMessage(cause) }))); } },
     ], { x: event.clientX, y: event.clientY });
   };
 
@@ -170,24 +171,24 @@ export default function App() {
   };
   const link = (id: Page, label: string, icon: IconName) => <button key={id} type="button" className="nav-link" aria-label={label} data-tooltip={label} aria-current={page === id ? 'page' : undefined} onClick={() => openPage(id)}><Icon name={icon} /><span>{label}</span></button>;
   return <div className={`frame ${collapsed ? 'sidebar-collapsed' : ''}`} onContextMenu={welcome.open === false ? openAppMenu : undefined}>
-    <Titlebar title="Riplet" leading={welcome.open === false && <IconButton className="titlebar-sidebar" icon="sidebar" size={16} label={collapsed ? 'Open sidebar' : 'Close sidebar'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} />}>
-      {fileActive && <div className="file-progress fade"><span role="status">{label}</span><Button disabled={dictation.busy} onClick={() => void dictation.cancel()}>Cancel</Button></div>}
-      <IconButton icon="sun" size={16} className="theme-button" label="Choose theme" aria-haspopup="menu" onClick={(event) => {
+    <Titlebar title="Riplet" leading={welcome.open === false && <IconButton className="titlebar-sidebar" icon="sidebar" size={16} label={collapsed ? t('Open sidebar') : t('Close sidebar')} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} />}>
+      {fileActive && <div className="file-progress fade"><span role="status">{label}</span><Button disabled={dictation.busy} onClick={() => void dictation.cancel()}>{t('Cancel')}</Button></div>}
+      <IconButton icon="sun" size={16} className="theme-button" label={t('Choose theme')} aria-haspopup="menu" onClick={(event) => {
       const box = event.currentTarget.getBoundingClientRect();
       openMenu([
-        { label: 'Like Windows', icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
-        { label: 'Light', icon: 'sun', checked: theme === 'light', run: () => setTheme('light') },
-        { label: 'Dark', icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
+        { label: t('Like Windows'), icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
+        { label: t('Light'), icon: 'sun', checked: theme === 'light', run: () => setTheme('light') },
+        { label: t('Dark'), icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
       ], box);
     }} /></Titlebar>
     {welcome.open && <Onboarding dictation={dictation} store={store} downloads={downloads} setup={setup} start={welcome.start} onFinish={() => { openPage('home'); welcome.finish(); }} />}
     {welcome.open === false && <div className="body">
       <aside ref={sidebar} className="sidebar">
-        <nav aria-label="Pages">{pages.map(({ id, label, icon }) => link(id, label, icon))}</nav>
+        <nav aria-label={t('Pages')}>{pages.map(({ id, label, icon }) => link(id, t(label), icon))}</nav>
         <div>
-          {desktopAvailable && <button type="button" className="nav-link" disabled={!canImport} aria-label="Import audio" data-tooltip="Import audio or drop a file here" onClick={() => void importAudio()}><Icon name="download" /><span>Import audio</span></button>}
-          {desktopAvailable && <button type="button" className="nav-link" aria-label="Scratchpad" data-tooltip="Scratchpad" onClick={() => { api.openScratchpad().catch((cause: unknown) => toast(errorMessage(cause))); }}><Icon name="note" /><span>Scratchpad</span></button>}
-          {link('settings', 'Settings', 'sliders')}
+          {desktopAvailable && <button type="button" className="nav-link" disabled={!canImport} aria-label={t('Import audio')} data-tooltip={t('Import audio or drop a file here')} onClick={() => void importAudio()}><Icon name="download" /><span>{t('Import audio')}</span></button>}
+          {desktopAvailable && <button type="button" className="nav-link" aria-label={t('Scratchpad')} data-tooltip={t('Scratchpad')} onClick={() => { api.openScratchpad().catch((cause: unknown) => toast(errorMessage(cause))); }}><Icon name="note" /><span>{t('Scratchpad')}</span></button>}
+          {link('settings', t('Settings'), 'sliders')}
         </div>
       </aside>
       <main key={page}><Scroll><div className="page">

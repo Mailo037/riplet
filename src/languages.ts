@@ -1,3 +1,5 @@
+import { locale, localName, t } from './i18n';
+
 // The Rust list in src-tauri/src/languages.rs must match; a test there checks it.
 // `action` shows the language's own name at the end of a menu row.
 // `extra` languages need the optional Whisper download.
@@ -35,12 +37,20 @@ export const languages: { value: string; label: string; action?: string; extra?:
   { value: 'vi-VN', label: 'Vietnamese', action: 'Tiếng Việt' },
 ];
 
-// The languages that work right after the normal setup.
-export const builtInLanguages = languages.filter((language) => !language.extra);
+// For menus, by the names used in the language of the app. Without `extra`, only what works right after the normal setup.
+export function languageOptions(extra = true) {
+  const [auto, ...rest] = languages.filter((language) => extra || !language.extra);
+  const named = rest.map((language) => {
+    const label = languageLabel(language.value);
+    return { ...language, label, action: language.action === label ? undefined : language.action };
+  });
+  return [{ ...auto, label: t('Auto-detect') }, ...named.sort((a, b) => a.label.localeCompare(b.label, locale()))];
+}
 
 export function languageLabel(code: string): string {
-  if (!code || code === 'auto') return 'Auto-detected';
+  if (!code || code === 'auto') return t('Auto-detected');
   const base = code.split('-')[0].toLowerCase();
-  return (languages.find(({ value }) => value === code)
-    ?? languages.find(({ value }) => value.split('-')[0] === base))?.label ?? code;
+  const known = languages.find(({ value }) => value === code)
+    ?? languages.find(({ value }) => value.split('-')[0] === base);
+  return known ? localName(known.value) ?? known.label : code;
 }

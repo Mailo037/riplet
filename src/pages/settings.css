@@ -228,6 +228,41 @@
   border-radius: var(--radius-in);
 }
 
+.server-form {
+  position: relative;
+}
+
+.server-form > .tile {
+  position: relative;
+  background: transparent;
+}
+
+.server-form .path {
+  padding-inline: var(--s3);
+}
+
+.server-form .path .select {
+  width: 100%;
+}
+
+.server-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3) var(--s4);
+}
+
+.server-actions > small {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--small);
+}
+
+.server-actions > .server-error {
+  color: var(--ink);
+}
+
 .app-style-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

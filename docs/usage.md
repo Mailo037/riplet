@@ -8,7 +8,9 @@ Place the cursor in your document. Press **Ctrl+Win** to start and again to fini
 
 In **Settings → Recording**, choose a microphone and language. **Auto-detect** recognizes every language in the list except Afrikaans. If words come out in another language or alphabet, choose yours instead. Accuracy differs: Italian, German, English and French work best, while Danish, Croatian and Estonian need more corrections.
 
-**Afrikaans** needs one more download of about 600 MB, offered right below the language. It uses a second speech engine, so your words appear after you stop speaking. The engine uses your graphics card if it can. Without one, a sentence can take from several seconds to most of a minute. Expect more corrections than in English or German. The Afrikaans model writes without capitals and punctuation. The text cleanup adds them, so leave **Fast mode** off. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
+**Afrikaans** needs one more download of about 600 MB, offered right below the language. It uses a second speech engine, so your words appear after you stop speaking. The engine uses your graphics card if it can. Without one, a sentence can take from several seconds to most of a minute. Expect more corrections than in English or German. The Afrikaans model writes without capitals and punctuation. The text cleanup adds them, so leave **Fast mode** off.
+
+You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
 
 - **Tap to toggle** starts and stops recording on separate presses.
 - **Hold to talk** records until you release the shortcut.
@@ -16,7 +18,36 @@ In **Settings → Recording**, choose a microphone and language. **Auto-detect**
 
 Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. Hold the small bar and drag it to any edge or corner of the screen; it stays there and stands upright on the left and right. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
 
+While the speech model is still loading, the small bar tells you to keep talking, for example **Getting ready. Keep talking.** Nothing you say in that time is lost.
+
 If the speech engine stops during a recording, Riplet restarts it and transcribes the whole recording again.
+
+## Choose a speech model
+
+Pick one under **Settings → Models → Speech recognition**.
+
+| Model | Size | Languages | Words while you speak |
+| --- | --- | --- | --- |
+| Nemotron 3.5 ASR 0.6B · Recommended | 742 MB | All in the list except Afrikaans | Yes |
+| Parakeet TDT 0.6B v3 | 714 MB | 25 European languages, detected by itself. Adds punctuation. | On a fast graphics card |
+| Nemotron English 0.6B | 700 MB | English | Yes |
+| Whisper small | 264 MB, plus the Whisper engine | All in the list, with more mistakes | No |
+| Whisper large v3 turbo | 574 MB, plus the Whisper engine | All in the list | No |
+
+Whisper uses your graphics card if it can. Without one, Turbo can take longer than you spoke. If your model does not know the chosen dictation language, Riplet tells you before it records.
+
+## Use a server or an API
+
+Riplet works without the internet. If your PC is slow, another computer can do the work. Open **Settings → Models → Servers and APIs** and choose who does it, separately for speech recognition and text cleanup:
+
+- **OpenAI** or **Groq**: paste your API key. The provider may charge you.
+- **Own server**: enter the address of a PC or server that runs the models, for example `http://192.168.1.20:8080`. Every program with the OpenAI format works, such as llama.cpp, Ollama or LocalAI. For speech it needs `/v1/audio/transcriptions`, for text `/v1/chat/completions`.
+
+Press **Connect** and choose a model. **This PC** switches back.
+
+Recordings or text then leave your PC and go to that server, and to no other. With text cleanup that includes text you select for voice editing. Your history stays on your PC. Windows stores the API key encrypted, and Riplet sends it only to the server it was entered for. Addresses outside your own network need `https://`.
+
+Your words appear after you stop. Long recordings are sent in pieces while you speak. If the server cannot be reached, the recording waits in History under **Not finished**.
 
 ## Write and insert text
 
@@ -53,6 +84,8 @@ If Windows blocks insertion, copy the result from History. If ordinary speech re
 
 In **Settings → Privacy**, set separate time limits for text and audio. Shortening a limit can delete existing items immediately. Expiring a dictation removes its attached audio too. Turning off **Save audio** stops saving new successful recordings. Failed dictations still keep recovery audio until a successful retry or the audio limit. **Forever** disables that expiry limit. Cleanup runs on startup, when limits change and hourly while running.
 
-In **Settings → Models → Engines**, **Keep models loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes. The text model stays loaded only on a supported GPU and up to 1.5 GB in size, which includes Qwen3.5 0.8B and 2B.
+In **Settings → Models → Engines**, **Keep models loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes. **Always** also loads the models when Riplet starts and keeps them until you quit, so the first dictation does not wait either. Whisper models are not kept loaded. The text model stays loaded only on a supported GPU and up to 1.5 GB in size, which includes Qwen3.5 0.8B and 2B.
 
-**Settings → General** controls the theme, full-screen bar and optional Windows startup. Closing the main window leaves Riplet in the notification area. Click its tray icon to reopen it or right-click and choose **Quit Riplet**. Press **Ctrl+B** to collapse or expand the sidebar.
+Riplet speaks English, German, Spanish, French, Italian, Polish, Portuguese, Russian, Japanese and Chinese. It follows Windows until you pick one under **Settings → General → App language**. This changes menus, buttons and messages, not the language you dictate in.
+
+**Settings → General** also controls the theme, full-screen bar and optional Windows startup. Closing the main window leaves Riplet in the notification area. Click its tray icon to reopen it or right-click and choose **Quit Riplet**. Press **Ctrl+B** to collapse or expand the sidebar.

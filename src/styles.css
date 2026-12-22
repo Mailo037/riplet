@@ -333,10 +333,14 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .live-words { font-style: italic; }
 .live-words span { animation: word 180ms ease-out; }
 @keyframes word { from { opacity: 0; } }
+/* Riplet speaks here, not you, so it is not italic. */
+.pill-hint { opacity: .7; }
 .working .live-words, .paused .live-words { opacity: .6; }
 .caret { display: inline-block; width: 2px; height: 18px; margin-left: 1px; border-radius: 1px; vertical-align: -4px; background: var(--accent); animation: blink 1s ease-in-out infinite alternate; }
 @keyframes blink { 45% { opacity: 1; } 75%, to { opacity: 0; } }
 .pill-row { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 var(--s2); display: flex; align-items: center; gap: var(--s2); }
+/* At the top edge the buttons stay at the edge and the text opens below them. */
+[data-dock^='top'] .pill-row { top: 0; bottom: auto; }
 .pill.compact:not(.failed) .pill-row { padding: 0 var(--s1); gap: var(--s1); }
 .pill-record, .pill-close { position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; transition: background var(--quick), color var(--quick), transform var(--quick) var(--ease); }
 .pill-dismiss { margin-left: auto; }

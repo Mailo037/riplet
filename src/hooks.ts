@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { t, translate, type Text, type Values } from './i18n';
 import {
-  api, desktopAvailable, errorMessage,
+  api, desktopAvailable, errorMessage, isCancelled, rawMessage,
   type Dock, type ModelDownloadProgress, type ModelKind, type RuntimeStatus, type Settings, type Snapshot,
 } from './ipc';
 
@@ -113,13 +114,13 @@ export function useDictation() {
         api.getSnapshot().then((initial) => {
           if (mounted) setSnapshot((current) => current ?? initial);
         }).catch((cause: unknown) => {
-          if (mounted) setError(`Could not load dictation state: ${errorMessage(cause)}`);
+          if (mounted) setError(t('Could not load dictation state: {reason}', { reason: errorMessage(cause) }));
         });
       } else {
         stop();
       }
     }).catch((cause: unknown) => {
-      if (mounted) setError(`Could not listen for dictation updates: ${errorMessage(cause)}`);
+      if (mounted) setError(t('Could not listen for dictation updates: {reason}', { reason: errorMessage(cause) }));
     });
     return () => {
       mounted = false;
@@ -143,22 +144,23 @@ export function useDictation() {
     snapshot,
     error,
     busy,
-    toggle: () => run(api.toggleDictation, 'Could not change dictation'),
-    pause: () => run(api.pauseDictation, 'Could not pause dictation'),
-    cancel: () => run(api.cancelDictation, 'Could not cancel dictation'),
+    toggle: () => run(api.toggleDictation, t('Could not change dictation')),
+    pause: () => run(api.pauseDictation, t('Could not pause dictation')),
+    cancel: () => run(api.cancelDictation, t('Could not cancel dictation')),
   };
 }
 
 export type Dictation = ReturnType<typeof useDictation>;
 
 type DownloadTask = ModelKind | 'engines' | 'pair';
-const modelNames: Record<ModelKind, string> = { speech: 'Speech model', text: 'Text model', whisper: 'Extra speech model' };
+const modelNames: Record<ModelKind, Text> = { speech: 'Speech model', text: 'Text model', whisper: 'Extra speech model' };
 
 export function useModelDownloads() {
   const [active, setActive] = useState<DownloadTask | null>(null);
   const [progress, setProgress] = useState<ModelDownloadProgress | null>(null);
   const [listening, setListening] = useState(false);
   const [canceling, setCanceling] = useState(false);
+  // In English, as Rust sent it, because some errors get their own help.
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [completedVersion, setCompletedVersion] = useState(0);
@@ -188,19 +190,19 @@ export function useModelDownloads() {
         setProgress(null);
         setCanceling(false);
         if (stage === 'complete' || stage === 'completed' || stage === 'done') {
-          setMessage(`${modelNames[next.kind]} downloaded.`);
+          setMessage(t('{name} downloaded.', { name: t(modelNames[next.kind]) }));
           setCompletedVersion((version) => version + 1);
         } else if (stage === 'error' || stage === 'failed') {
-          setError(`${modelNames[next.kind]} download failed. Check your connection and free disk space.`);
+          setError(t('Download failed. Check your connection and free disk space.'));
         } else {
-          setMessage('Model download stopped.');
+          setMessage(t('Model download stopped.'));
         }
       }
     }).then((stop) => {
       if (mounted) { unlisten = stop; setListening(true); }
       else stop();
     }).catch((cause: unknown) => {
-      if (mounted) setError(`Could not listen for model download updates: ${errorMessage(cause)}. Restart Riplet and try again.`);
+      if (mounted) setError(t('Could not listen for model download updates: {reason}. Restart Riplet and try again.', { reason: errorMessage(cause) }));
     });
     return () => { mounted = false; unlisten?.(); };
   }, []);
@@ -217,9 +219,8 @@ export function useModelDownloads() {
     try {
       await request();
     } catch (cause) {
-      const reason = errorMessage(cause);
-      if (/cancel/i.test(reason)) setMessage('Setup stopped.');
-      else setError(reason);
+      if (isCancelled(cause)) setMessage(t('Setup stopped.'));
+      else setError(rawMessage(cause));
     } finally {
       localRequest.current = false;
       activeRef.current = null;
@@ -235,7 +236,7 @@ export function useModelDownloads() {
   function download(kind: ModelKind, model?: string) {
     return run(kind, async () => {
       await api.downloadModel(kind, model);
-      setMessage(`${modelNames[kind]} downloaded.`);
+      setMessage(t('{name} downloaded.', { name: t(modelNames[kind]) }));
     }, model);
   }
 
@@ -257,12 +258,12 @@ export function useModelDownloads() {
       await api.cancelModelDownload();
       if (activeRef.current) setMessage(null);
     } catch (cause) {
-      setError(`Could not cancel model download: ${errorMessage(cause)}. Try again or wait for the download to finish.`);
+      setError(t('Could not cancel model download: {reason}. Try again or wait for the download to finish.', { reason: errorMessage(cause) }));
       setCanceling(false);
     }
   }
 
-  return { active, activeModel, progress, listening, canceling, error, message, completedVersion, download, install, cancel };
+  return { active, activeModel, progress, listening, canceling, error: error && translate(error), cause: error, message, completedVersion, download, install, cancel };
 }
 
 export type ModelDownloads = ReturnType<typeof useModelDownloads>;
@@ -299,7 +300,7 @@ export function usePlayback(setError: (message: string | null) => void) {
       setPlaying(id);
     } catch (cause) {
       stop();
-      setError(`Could not play recording: ${errorMessage(cause)}`);
+      setError(t('Could not play recording: {reason}', { reason: errorMessage(cause) }));
     } finally { setLoading(null); }
   }
   return { playing, loading, toggle };
@@ -323,7 +324,7 @@ export function useSettings(version: number) {
   }, []);
   useEffect(() => {
     if (!desktopAvailable) return;
-    reload().catch((cause: unknown) => setError(`Could not load settings: ${errorMessage(cause)}`))
+    reload().catch((cause: unknown) => setError(t('Could not load settings: {reason}', { reason: errorMessage(cause) })))
       .finally(() => setCheckedVersion(version));
   }, [reload, version]);
 
@@ -336,7 +337,7 @@ export function useSettings(version: number) {
     api.getRuntimeStatus().then((status) => {
       if (current) setEngines(status);
     }).catch((cause: unknown) => {
-      if (current) setError(`Could not check the engines: ${errorMessage(cause)}`);
+      if (current) setError(t('Could not check the engines: {reason}', { reason: errorMessage(cause) }));
     });
     return () => { current = false; };
   }, [speechEngine, textEngine, version]);
@@ -346,7 +347,7 @@ export function useSettings(version: number) {
     setSettings((previous) => previous && { ...previous, ...related, [key]: value });
     queue.current = queue.current.then(async () => {
       try { await api.saveSettings({ ...await api.getSettings(), ...related, [key]: value }); }
-      catch (cause) { setError(`Could not save: ${errorMessage(cause)}`); }
+      catch (cause) { setError(t('Could not save: {reason}', { reason: errorMessage(cause) })); }
       await reload().catch(() => { /* The save error above already says it. */ });
     });
     return queue.current;
@@ -444,50 +445,50 @@ export function useMicrophone(microphone: string | null) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!desktopAvailable) return;
-    api.listMicrophones().then(setMicrophones).catch((cause: unknown) => setError(`Could not find microphones: ${errorMessage(cause)}`));
+    api.listMicrophones().then(setMicrophones).catch((cause: unknown) => setError(t('Could not find microphones: {reason}', { reason: errorMessage(cause) })));
   }, []);
   function reset() { setHeard(null); setResult(''); }
   async function test() {
     if (!desktopAvailable || testing) return;
     setTesting(true);
     setHeard(null);
-    setResult('Speak for three seconds. Nothing is saved.');
+    setResult(t('Speak for three seconds. Nothing is saved.'));
     try {
       const { peak, audio_detected } = await api.testMicrophone(microphone);
       setHeard(audio_detected);
-      setResult(audio_detected ? `It hears you. Loudest: ${Math.round(peak * 100)}%` : 'Nothing heard. Is the microphone muted?');
+      setResult(audio_detected ? t('It hears you. Loudest: {percent}%', { percent: Math.round(peak * 100) }) : t('Nothing heard. Is the microphone muted?'));
     } catch (cause) { setHeard(false); setResult(errorMessage(cause)); }
     finally { setTesting(false); }
   }
   const names = microphone && !microphones.includes(microphone) ? [microphone, ...microphones] : microphones;
-  const options = [{ value: '', label: 'Windows default' }, ...names.map((name) => ({ value: name, label: name }))];
+  const options = [{ value: '', label: t('Windows default') }, ...names.map((name) => ({ value: name, label: name }))];
   return { options, testing, heard, result, error, test, reset };
 }
 
 export function useAppUpdate() {
   const [update, setUpdate] = useState<Awaited<ReturnType<typeof api.checkForUpdates>>>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('Check GitHub for a new version.');
+  const [message, setMessage] = useState<[Text, Values?]>(['Check GitHub for a new version.']);
 
   async function run() {
     if (busy || !desktopAvailable) return;
     setBusy(true);
     try {
       if (update) {
-        setMessage('Downloading and verifying the update…');
+        setMessage(['Downloading and verifying the update…']);
         await api.installUpdate(update);
       } else {
-        setMessage('Checking for updates…');
+        setMessage(['Checking for updates…']);
         const next = await api.checkForUpdates();
         setUpdate(next);
-        setMessage(next ? 'Version ' + next.version + ' is ready. Riplet will restart.' : 'Riplet is up to date.');
+        setMessage(next ? ['Version {version} is ready. Riplet will restart.', { version: next.version }] : ['Riplet is up to date.']);
       }
     } catch {
-      setMessage(update ? 'Could not install the update. Try again.' : 'Could not check for updates. Check your connection and try again.');
+      setMessage([update ? 'Could not install the update. Try again.' : 'Could not check for updates. Check your connection and try again.']);
     } finally {
       setBusy(false);
     }
   }
 
-  return { message, busy, run, available: !!update };
+  return { message: t(...message), busy, run, available: !!update };
 }

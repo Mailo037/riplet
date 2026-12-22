@@ -30,16 +30,103 @@ pub const DEFAULT_SPEECH_MODEL_ID: &str = "nemotron-3.5-asr-0.6b";
 pub const DEFAULT_TEXT_MODEL_ID: &str = "qwen3.5-0.8b";
 pub const WHISPER_MODEL_ID: &str = "fluister-turbo";
 
+/// How a speech model gets its audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpeechKind {
+    /// Hears the microphone directly.
+    Live,
+    /// Reads finished pieces, see `pieces.rs`.
+    Pieces,
+    /// Reads the whole recording with another engine, see `whisper.rs`.
+    Whisper,
+}
+
+fn file_name(path: &str) -> String {
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase()
+}
+
+/// Goes by the file name, so it also works for own files.
+pub fn speech_engine(path: &str) -> SpeechKind {
+    let name = file_name(path);
+    if name.ends_with(".bin") {
+        SpeechKind::Whisper
+    } else if name.contains("parakeet-tdt") {
+        SpeechKind::Pieces
+    } else {
+        SpeechKind::Live
+    }
+}
+
+/// The languages a speech model knows, or `None` if it knows everything Riplet offers.
+pub fn speech_languages(path: &str) -> Option<&'static [&'static str]> {
+    let name = file_name(path);
+    if name.contains("parakeet-tdt") && name.contains("v3") {
+        // The model also knows Greek, Latvian, Lithuanian, Maltese and Slovenian.
+        return Some(&[
+            "bg-BG", "hr-HR", "cs-CZ", "da-DK", "nl-NL", "en-US", "et-EE", "fi-FI", "fr-FR",
+            "de-DE", "hu-HU", "it-IT", "pl-PL", "pt-BR", "pt-PT", "ro-RO", "ru-RU", "sk-SK",
+            "es-ES", "sv-SE", "uk-UA",
+        ]);
+    }
+    ["parakeet", "streaming-en", ".en"]
+        .iter()
+        .any(|part| name.contains(part))
+        .then_some(&["en-US"])
+}
+
 pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
         id: DEFAULT_SPEECH_MODEL_ID,
         kind: "speech",
         label: "Nemotron 3.5 ASR 0.6B",
-        detail: "Streaming speech recognition",
+        detail: "Shows words as you speak",
         file: DEFAULT_SPEECH_MODEL_NAME,
         url: DEFAULT_SPEECH_MODEL_URL,
         size: DEFAULT_SPEECH_MODEL_SIZE,
         sha256: DEFAULT_SPEECH_MODEL_SHA256,
+    },
+    CatalogModel {
+        id: "parakeet-tdt-0.6b-v3",
+        kind: "speech",
+        label: "Parakeet TDT 0.6B v3",
+        detail: "25 European languages, with punctuation",
+        file: "parakeet-tdt-0.6b-v3.q8_0.gguf",
+        url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/main/parakeet-tdt-0.6b-v3.q8_0.gguf",
+        size: 713_975_456,
+        sha256: "e3880d0aaaaf2c308ea2c35016b2b895c423eb3fda924c1b463d1c19b7f4d32e",
+    },
+    CatalogModel {
+        id: "nemotron-asr-en-0.6b",
+        kind: "speech",
+        label: "Nemotron English 0.6B",
+        detail: "English only, shows words as you speak",
+        file: "nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+        url: "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/main/nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+        size: 699_872_960,
+        sha256: "d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d",
+    },
+    CatalogModel {
+        id: "whisper-small",
+        kind: "speech",
+        label: "Whisper small",
+        detail: "All languages, small file, text after you stop",
+        file: "ggml-small-q8_0.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q8_0.bin",
+        size: 264_464_607,
+        sha256: "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
+    },
+    CatalogModel {
+        id: "whisper-large-v3-turbo",
+        kind: "speech",
+        label: "Whisper large v3 turbo",
+        detail: "All languages, slow, text after you stop",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+        size: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
     CatalogModel {
         id: DEFAULT_TEXT_MODEL_ID,
@@ -132,10 +219,22 @@ pub fn path_status(path: Option<&str>) -> bool {
         })
 }
 
+/// Whisper models have a file format of their own.
+fn whisper_status(path: &str) -> bool {
+    use std::io::Read;
+    let mut header = [0u8; 4];
+    std::fs::File::open(path)
+        .is_ok_and(|mut file| file.read_exact(&mut header).is_ok() && &header == b"lmgg")
+}
+
 pub fn model_status(settings: &Settings) -> ModelStatus {
     ModelStatus {
-        speech: path_status(settings.speech_model_path.as_deref()),
-        text: path_status(settings.text_model_path.as_deref()),
+        speech: settings.speech_server.on
+            || match settings.speech_model_path.as_deref() {
+                Some(path) if speech_engine(path) == SpeechKind::Whisper => whisper_status(path),
+                path => path_status(path),
+            },
+        text: settings.text_server.on || path_status(settings.text_model_path.as_deref()),
     }
 }
 
@@ -356,6 +455,25 @@ mod tests {
         );
         settings.text_model_path = Some(larger.to_string_lossy().into_owned());
         assert_eq!(preferred_translation_model(&settings), None);
+    }
+
+    #[test]
+    fn every_speech_model_has_its_engine_and_languages() {
+        let of = |id| catalog_model("speech", Some(id)).unwrap().file;
+        let nemotron = of(DEFAULT_SPEECH_MODEL_ID);
+        assert_eq!(speech_engine(nemotron), SpeechKind::Live);
+        assert_eq!(speech_languages(nemotron), None);
+        let parakeet = format!("C:\\models\\{}", of("parakeet-tdt-0.6b-v3"));
+        assert_eq!(speech_engine(&parakeet), SpeechKind::Pieces);
+        let languages = speech_languages(&parakeet).unwrap();
+        assert!(languages.contains(&"de-DE") && !languages.contains(&"ja-JP"));
+        assert!(languages.iter().all(|code| crate::languages::supported(code)));
+        assert_eq!(speech_engine(of("nemotron-asr-en-0.6b")), SpeechKind::Live);
+        assert_eq!(speech_languages(of("nemotron-asr-en-0.6b")), Some(&["en-US"][..]));
+        for id in ["whisper-small", "whisper-large-v3-turbo"] {
+            assert_eq!(speech_engine(of(id)), SpeechKind::Whisper);
+            assert_eq!(speech_languages(of(id)), None);
+        }
     }
 
     #[test]

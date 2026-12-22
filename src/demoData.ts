@@ -3,6 +3,7 @@ import type { DictionaryEntry, HistoryEntry, HomeHistory, ModelOption, Settings 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 export const demoSettings: Settings = {
+  app_language: 'system',
   language: 'auto',
   microphone: null,
   shortcut: 'Ctrl+Win',
@@ -30,10 +31,18 @@ export const demoSettings: Settings = {
     'outlook.exe': 'formal',
     'slack.exe': 'chat',
   },
+  speech_server: { on: false, url: '', model: '' },
+  text_server: { on: false, url: '', model: '' },
 };
 
+export const demoServer = ['example-chat-large', 'example-chat-small', 'whisper-large-v3', 'whisper-large-v3-turbo'];
+
 export const demoModels: ModelOption[] = [
-  { id: 'nemotron-3.5-asr-0.6b', kind: 'speech', label: 'Nemotron 3.5 ASR 0.6B', detail: 'Streaming speech recognition', size: 742_090_464, path: '', recommended: true, installed: false, active: false },
+  { id: 'nemotron-3.5-asr-0.6b', kind: 'speech', label: 'Nemotron 3.5 ASR 0.6B', detail: 'Shows words as you speak', size: 742_090_464, path: '', recommended: true, installed: false, active: false },
+  { id: 'parakeet-tdt-0.6b-v3', kind: 'speech', label: 'Parakeet TDT 0.6B v3', detail: '25 European languages, with punctuation', size: 713_975_456, path: '', recommended: false, installed: false, active: false },
+  { id: 'nemotron-asr-en-0.6b', kind: 'speech', label: 'Nemotron English 0.6B', detail: 'English only, shows words as you speak', size: 699_872_960, path: '', recommended: false, installed: false, active: false },
+  { id: 'whisper-small', kind: 'speech', label: 'Whisper small', detail: 'All languages, small file, text after you stop', size: 264_464_607, path: '', recommended: false, installed: false, active: false },
+  { id: 'whisper-large-v3-turbo', kind: 'speech', label: 'Whisper large v3 turbo', detail: 'All languages, slow, text after you stop', size: 574_041_195, path: '', recommended: false, installed: false, active: false },
   { id: 'qwen3.5-0.8b', kind: 'text', label: 'Qwen3.5 0.8B', detail: 'Quick dictation cleanup', size: 532_517_120, path: '', recommended: true, installed: false, active: false },
 ];
 
