@@ -85,7 +85,7 @@ export interface RecoverableRecording {
   bytes: number;
 }
 
-export type ModelKind = 'speech' | 'text';
+export type ModelKind = 'speech' | 'text' | 'whisper';
 
 export interface ModelOption {
   id: string;

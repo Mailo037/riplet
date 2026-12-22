@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { demoSettings } from '../demoData';
 import { formatBytes } from '../format';
 import type { useAppUpdate, ModelDownloads, SettingsStore, Theme } from '../hooks';
-import { api, desktopAvailable, errorMessage, type ModelKind, type ModelOption, type Settings } from '../ipc';
+import { api, desktopAvailable, errorMessage, type ModelOption, type Settings } from '../ipc';
+import { languages } from '../languages';
 import { Button, Notice, Reveal, Segments, Select, Setting, Toggle } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
 import { Icon, type IconName } from '../ui/Icon';
@@ -18,11 +19,6 @@ const sections: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: 'privacy', label: 'Privacy', icon: 'clock' },
   { id: 'models', label: 'Models', icon: 'chip' },
   { id: 'look', label: 'General', icon: 'sun' },
-];
-const languages = [
-  { value: 'auto', label: 'Auto-detect' },
-  { value: 'en-US', label: 'English' },
-  { value: 'de-DE', label: 'German' },
 ];
 const shortcuts = ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((value) => ({ value, label: value }));
 const shortcutModes = [
@@ -58,7 +54,32 @@ function SettingsDetails({ title, summary, initiallyOpen = false, children }: {
   </div>;
 }
 
-function Recording({ settings, save }: SettingsProps) {
+// Some languages need one more download before they work.
+function Language({ settings, save, downloads }: SettingsProps & { downloads: ModelDownloads }) {
+  const [model, setModel] = useState<ModelOption | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const language = languages.find(({ value }) => value === settings.language);
+  const extra = !!language?.extra;
+  useEffect(() => {
+    if (!desktopAvailable || !extra) return;
+    let current = true;
+    api.listModels().then((models) => {
+      if (current) { setModel(models.find(({ kind }) => kind === 'whisper') ?? null); setError(null); }
+    }).catch((cause: unknown) => { if (current) setError(`Could not check the download: ${errorMessage(cause)}`); });
+    return () => { current = false; };
+  }, [extra, downloads.completedVersion]);
+  return <>
+    <Setting title="Dictation language" detail={extra && 'Your words appear after you stop speaking.'}>
+      <Select label="Dictation language" value={settings.language} options={languages} onChange={(value) => void save('language', value)} />
+    </Setting>
+    {extra && !model?.installed && downloads.active !== 'whisper' && <Setting title={`${language.label} needs one more download`} detail={(error || downloads.error) && <span role="alert">{error || downloads.error}</span>}>
+      <Button kind="main" disabled={!model || !downloads.listening || downloads.active !== null} onClick={() => void downloads.download('whisper')}>Download{model && ` ${formatBytes(model.size)}`}</Button>
+    </Setting>}
+    {downloads.active === 'whisper' && <Download downloads={downloads} model={model ?? undefined} />}
+  </>;
+}
+
+function Recording({ settings, save, downloads }: SettingsProps & { downloads: ModelDownloads }) {
   const [microphones, setMicrophones] = useState<string[]>([]);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState('');
@@ -82,7 +103,7 @@ function Recording({ settings, save }: SettingsProps) {
   return <div className="settings-panel">
     <Notice danger message={error} />
     <div className="stack">
-      <Setting title="Dictation language"><Select label="Dictation language" value={settings.language} options={languages} onChange={(value) => void save('language', value)} /></Setting>
+      <Language settings={settings} save={save} downloads={downloads} />
       <Setting title="Shortcut"><Select label="Shortcut" value={settings.shortcut} options={shortcuts} onChange={(value) => void save('shortcut', value)} /></Setting>
       <Setting title="How to record" detail={settings.shortcut_mode === 'hybrid' ? 'Hold to talk. Double-tap to keep recording, then tap once to stop.' : 'Press Esc to cancel.'}>
         <Select label="How to record" value={settings.shortcut_mode} options={[...shortcutModes]} onChange={(value) => void save('shortcut_mode', value)} />
@@ -216,7 +237,7 @@ function Models({ settings, store, downloads, save }: { settings: Settings; stor
   const custom = !/^nemo-speech(\.exe)?$/.test(settings.asr_binary) || !/^llama-(server|cli)(\.exe)?$/.test(settings.llama_binary);
   const pair = models.filter((model) => model.recommended);
   const selected = (model: ModelOption) => settings[model.kind === 'speech' ? 'speech_model_path' : 'text_model_path'] === model.path;
-  const inUse = enginesReady && pair.length === 2 && pair.every((model) => selected(model) && model.installed && store.ready?.[model.kind]);
+  const inUse = enginesReady && pair.length === 2 && pair.every((model) => selected(model) && model.installed && store.ready?.[model.kind as 'speech' | 'text']);
   const needsSetup = !enginesReady || !store.ready?.speech || (!settings.fast_mode && !store.ready.text);
   const remaining = pair.reduce((bytes, model) => bytes + (model.installed ? 0 : model.size), 0);
   const names = pair.map((model) => model.label).join(' + ');
@@ -231,7 +252,7 @@ function Models({ settings, store, downloads, save }: { settings: Settings; stor
     await downloads.install(false, save);
   }
 
-  function modelSelect(kind: ModelKind) {
+  function modelSelect(kind: 'speech' | 'text') {
     const speech = kind === 'speech';
     const key = speech ? 'speech_model_path' : 'text_model_path';
     const title = speech ? 'Speech recognition' : 'Text cleanup';
@@ -372,7 +393,7 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
     </div>;
     if (!activeSettings) return null;
     switch (section) {
-      case 'recording': return <Recording settings={activeSettings} save={save} />;
+      case 'recording': return <Recording settings={activeSettings} save={save} downloads={downloads} />;
       case 'writing': return <Writing showStyles={requestedSection === 'appStyles'} settings={activeSettings} save={save} needsText={store.ready?.text === false} openModels={() => onSection('models')} />;
       case 'privacy': return <Privacy settings={activeSettings} save={save} showCards={showCards} onHideCards={() => onShowCards(false)} />;
       case 'models': return <Models settings={activeSettings} store={store} downloads={downloads} save={save} />;

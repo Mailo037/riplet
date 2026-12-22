@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { demoDictionary, demoInsightsHistory } from '../demoData';
 import type { Dictation, SettingsStore } from '../hooks';
 import { api, desktopAvailable, errorMessage, type DictionaryEntry, type HistoryEntry } from '../ipc';
+import { languageLabel } from '../languages';
 import { Button, Empty, Notice, Segments } from '../ui/base';
 import { Icon } from '../ui/Icon';
 import './insights.css';
@@ -18,21 +19,21 @@ function dayKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+// Chinese and Japanese don't put spaces between words.
+const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+const segments = (text: string) => [...segmenter.segment(text)].filter((part) => part.isWordLike).map((part) => part.segment);
+
 function wordsOf(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?? [];
+  const lower = text.toLowerCase();
+  // Combining marks (\p{M}) belong to the word, for example in Hindi.
+  return unspaced.test(lower) ? segments(lower) : lower.match(/[\p{L}\p{M}\p{N}'-]+/gu) ?? [];
 }
 
 function countWords(text: string): number {
+  if (unspaced.test(text)) return segments(text).length;
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
-}
-
-function languageLabel(code: string): string {
-  const lower = code.toLowerCase();
-  if (lower.startsWith('en')) return 'English';
-  if (lower.startsWith('de')) return 'German';
-  if (!lower || lower === 'auto') return 'Auto-detected';
-  return code;
 }
 
 export function InsightsPage({

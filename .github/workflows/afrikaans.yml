@@ -1,0 +1,149 @@
+name: Afrikaans package
+# Pull requests build and check both files and throw them away.
+# Only a tag such as afrikaans-1 publishes them.
+on:
+  pull_request:
+    paths: [.github/workflows/afrikaans.yml, scripts/check-afrikaans.py]
+  push:
+    tags: ['afrikaans-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: afrikaans-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WHISPER: v1.9.2
+  MODEL: digiphyte/fluister-turbo-transformers
+  REVISION: 94dbef6845e20b9eb8ee4077a8a3e14b38be80b5
+
+jobs:
+  engine:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: ${{ env.WHISPER }}
+          persist-credentials: false
+      - name: Install the Vulkan SDK
+        run: |
+          git rev-parse HEAD
+          $version = '1.4.313.2'
+          $setup = "$env:RUNNER_TEMP/vulkan.exe"
+          curl.exe -sSfL --retry 3 -o $setup "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne '34a921d951858274ca8e470e9d0a3b7624db41216b3908ccea9f73c8a1b7500e') { throw 'Vulkan SDK failed verification' }
+          Start-Process $setup -ArgumentList '--accept-licenses','--default-answer','--confirm-command','install' -Wait
+          "VULKAN_SDK=C:\VulkanSDK\$version" >> $env:GITHUB_ENV
+          "C:\VulkanSDK\$version\bin" >> $env:GITHUB_PATH
+      # Separate libraries let the program start without a graphics driver and pick the best processor code.
+      - name: Build
+        run: |
+          cmake -B build -A x64 -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release --parallel 4
+          exit $LASTEXITCODE
+      - name: Package
+        run: |
+          $out = New-Item -ItemType Directory "$env:RUNNER_TEMP/package"
+          Copy-Item build/bin/Release/whisper-cli.exe, build/bin/Release/whisper.dll, build/bin/Release/ggml*.dll $out
+          if (!(Test-Path "$out/ggml-vulkan.dll")) { throw 'Missing the Vulkan library' }
+          # The C++ runtime files may be shipped with a program, so nobody has to install them.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          Copy-Item "$crt\msvcp140.dll", "$crt\vcruntime140.dll", "$crt\vcruntime140_1.dll" $out
+          Copy-Item LICENSE "$out/LICENSE-whisper.cpp.txt"
+          foreach ($file in 'LICENSE', 'NOTICE', 'LICENSE-whisper-apache-2.0.txt') {
+            $name = 'fluister-' + [IO.Path]::GetFileNameWithoutExtension($file) + '.txt'
+            curl.exe -sSfL --retry 3 -o "$out/$name" "https://huggingface.co/$env:MODEL/resolve/$env:REVISION/$file"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          Get-ChildItem $out | Format-Table Name, Length
+          Compress-Archive "$out/*" "$env:RUNNER_TEMP/whisper-vulkan-x64.zip"
+          Get-FileHash "$env:RUNNER_TEMP/whisper-vulkan-x64.zip"
+      # This machine has no graphics card, so this checks that the program starts and falls back.
+      - name: Start it
+        run: |
+          curl.exe -sSfL --retry 3 -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin
+          & "$env:RUNNER_TEMP/package/whisper-cli.exe" -m tiny.bin -f samples/jfk.wav --no-timestamps
+          exit $LASTEXITCODE
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine
+          path: ${{ runner.temp }}/whisper-vulkan-x64.zip
+          retention-days: 1
+
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: ${{ env.WHISPER }}
+          path: whisper.cpp
+          persist-credentials: false
+      - name: Build the tools
+        run: |
+          cmake -S whisper.cpp -B build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF
+          cmake --build build --parallel 4 --target whisper-cli whisper-quantize
+      - name: Convert the model
+        run: |
+          pip install --quiet --index-url https://download.pytorch.org/whl/cpu torch
+          pip install --quiet 'transformers<5' numpy openai-whisper --extra-index-url https://download.pytorch.org/whl/cpu
+          mkdir model
+          for file in config.json vocab.json added_tokens.json model.safetensors; do
+            curl -sSfL --retry 3 -o "model/$file" "https://huggingface.co/$MODEL/resolve/$REVISION/$file"
+          done
+          echo "0e97bc06b55b2312671a6ba756ead729629e66b424ae15ce0263c536a865a8c7  model/model.safetensors" | sha256sum -c
+          python whisper.cpp/models/convert-h5-to-ggml.py model "$(python -c 'import whisper, pathlib; print(pathlib.Path(whisper.__file__).parent.parent)')" .
+          build/bin/whisper-quantize ggml-model.bin ggml-fluister-turbo-q5_0.bin q5_0
+          ls -l ./*.bin
+          sha256sum ggml-fluister-turbo-q5_0.bin
+      - name: Check it on Afrikaans speech
+        run: |
+          mkdir fleurs
+          base=https://huggingface.co/datasets/google/fleurs/resolve/main/data/af_za
+          curl -sSfL --retry 3 -o fleurs/test.tsv $base/test.tsv
+          curl -sSfL --retry 3 $base/audio/test.tar.gz | tar xz -C fleurs
+          python scripts/check-afrikaans.py build/bin/whisper-cli ggml-fluister-turbo-q5_0.bin fleurs 20 28
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: model
+          path: ggml-fluister-turbo-q5_0.bin
+          retention-days: 1
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [engine, model]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          merge-multiple: true
+      - name: Publish next to the app releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum whisper-vulkan-x64.zip ggml-fluister-turbo-q5_0.bin | tee SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          Speech files that Riplet downloads when you choose Afrikaans. You don't need to download them yourself.
+
+          - `whisper-vulkan-x64.zip` is an unmodified build of [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT).
+          - `ggml-fluister-turbo-q5_0.bin` is [Fluister turbo](https://huggingface.co/digiphyte/fluister-turbo-transformers) by DigiPhyte (MIT), converted and compressed for whisper.cpp. It is based on OpenAI Whisper (Apache 2.0). The licences and notices are in the zip.
+          NOTES
+          # A prerelease is never "latest", which the app's updater reads.
+          gh release create "$GITHUB_REF_NAME" whisper-vulkan-x64.zip ggml-fluister-turbo-q5_0.bin SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "Afrikaans speech files ($GITHUB_REF_NAME)" --notes-file notes.md

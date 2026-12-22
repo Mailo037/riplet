@@ -62,6 +62,9 @@ fn read_output(
     })
 }
 
+pub(crate) const FAILED: &str =
+    "Local model inference failed. Check the model and runtime paths in Settings.";
+
 pub(crate) fn execute(command: &mut Command, cancelled: &AtomicBool) -> Result<String, String> {
     let mut child = Runtime::start(
         command.stdout(Stdio::piped()).stderr(Stdio::piped()),
@@ -106,7 +109,7 @@ pub(crate) fn execute(command: &mut Command, cancelled: &AtomicBool) -> Result<S
             );
         }
         return Err(
-            "Local model inference failed. Check the model and runtime paths in Settings.".into(),
+            FAILED.into(),
         );
     }
     let bytes = output
@@ -145,6 +148,9 @@ impl SpeechEngine for NemoSpeech {
         settings: &Settings,
         cancelled: &AtomicBool,
     ) -> Result<String, String> {
+        if crate::languages::needs_whisper(&settings.language) {
+            return crate::whisper::transcribe(wav, &settings.language, cancelled);
+        }
         let model = settings
             .speech_model_path
             .as_deref()
@@ -570,7 +576,11 @@ fn split_transcript(mut raw: &str, max_bytes: usize) -> Vec<&str> {
         if end == 0 {
             end = raw.chars().next().unwrap().len_utf8();
         }
-        let split = raw[..end].rfind(char::is_whitespace).unwrap_or(end);
+        // Chinese and Japanese have no spaces, so end a piece after a sentence instead.
+        let split = raw[..end]
+            .rfind(char::is_whitespace)
+            .or_else(|| raw[..end].rfind(['。', '！', '？']).map(|at| at + '。'.len_utf8()))
+            .unwrap_or(end);
         chunks.push(raw[..split].trim_end());
         raw = raw[split..].trim_start();
     }
@@ -619,6 +629,10 @@ mod tests {
     fn splitting_preserves_multibyte_words_across_byte_boundaries() {
         let input = "ü📝日".repeat(1500);
         assert_eq!(split_transcript(&input, 6000).concat(), input);
+        let japanese = "これはテストです。".repeat(300);
+        let chunks = split_transcript(&japanese, 6000);
+        assert!(chunks.len() > 1 && chunks.iter().all(|chunk| chunk.ends_with('。')));
+        assert_eq!(chunks.concat(), japanese);
     }
     #[test]
     fn structured_output_preserves_unicode_and_rejects_truncation() {
@@ -668,7 +682,7 @@ mod tests {
             ..Settings::default()
         };
         let stop = AtomicBool::new(false);
-        let request = crate::prompt::build_prompt("we ship on friday", &[]);
+        let request = crate::prompt::build_prompt("we ship on friday", &[], "auto");
         let start = Instant::now();
         let cold = LlamaServer::start(&settings, &stop)
             .unwrap()
@@ -677,7 +691,7 @@ mod tests {
         let cold_time = start.elapsed();
 
         let preload =
-            TextPreload::spawn(settings.clone(), crate::prompt::build_prompt("hello", &[]));
+            TextPreload::spawn(settings.clone(), crate::prompt::build_prompt("hello", &[], "auto"));
         while !preload.worker.as_ref().unwrap().is_finished() {
             thread::sleep(Duration::from_millis(20));
         }

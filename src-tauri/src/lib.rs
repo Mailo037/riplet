@@ -1,6 +1,7 @@
 mod audio;
 mod downloader;
 mod inference;
+mod languages;
 mod model_config;
 mod phase;
 mod process;
@@ -9,6 +10,7 @@ mod retention;
 mod runtime;
 mod storage;
 mod streaming;
+mod whisper;
 mod windows;
 mod workflow;
 
@@ -418,6 +420,14 @@ async fn download_model(
                 .app_local_data_dir()
                 .map_err(|e| e.to_string())?
                 .join("models");
+            if kind == "whisper" {
+                let data = app
+                    .path()
+                    .app_local_data_dir()
+                    .map_err(|e| e.to_string())?;
+                whisper::install(&app, &data, &worker.download_cancelled)?;
+                return Ok(String::new());
+            }
             let path = downloader::download(
                 &kind,
                 model.as_deref(),
@@ -742,7 +752,7 @@ fn save_settings(
     state: tauri::State<'_, Arc<DictationManager>>,
     settings: Settings,
 ) -> Result<(), String> {
-    if !matches!(settings.language.as_str(), "auto" | "de-DE" | "en-US") {
+    if !languages::supported(&settings.language) {
         return Err("Choose a supported speech language.".into());
     }
     settings.preferences.validate()?;
@@ -875,11 +885,12 @@ fn list_models(
     state: tauri::State<'_, Arc<DictationManager>>,
 ) -> Result<Vec<ModelOption>, String> {
     let settings = state.storage.get_settings()?;
-    let directory = app
+    let data = app
         .path()
         .app_local_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("models");
+        .map_err(|e| e.to_string())?;
+    let directory = data.join("models");
+    let whisper = whisper::installed(&data);
     Ok(model_config::CATALOG
         .iter()
         .map(|model| {
@@ -896,8 +907,12 @@ fn list_models(
                 detail: model.detail,
                 size: model.size,
                 // Downloads are checksum-verified before they get their final name.
-                installed: std::fs::metadata(&path)
-                    .is_ok_and(|meta| meta.is_file() && meta.len() == model.size),
+                installed: if model.kind == "whisper" {
+                    whisper
+                } else {
+                    std::fs::metadata(&path)
+                        .is_ok_and(|meta| meta.is_file() && meta.len() == model.size)
+                },
                 active: configured == Some(path_text.as_str()),
                 recommended: matches!(
                     model.id,
@@ -1220,7 +1235,7 @@ async fn reprocess_history(
         let cancelled = AtomicBool::new(false);
         let mut model = LlamaServer::acquire(&settings, &cancelled)?;
         let result = model.refine_long(&record.raw_transcript, &cancelled, |chunk| {
-            prompt::build_prompt(chunk, &entries)
+            prompt::build_prompt(chunk, &entries, &record.language)
         })?;
         model.release(settings.warm_minutes);
         manager.storage.update_history(id, &result, "refined")?;
@@ -1520,7 +1535,7 @@ mod local_model_tests {
                 |preload| preload.take(&stop),
             )
             .unwrap()
-            .refine(&prompt::build_prompt(&raw, &[]), &stop)
+            .refine(&prompt::build_prompt(&raw, &[], &settings.language), &stop)
             .unwrap();
         println!("Text {:?} {:?}", start.elapsed(), cleaned);
         println!("After stop overall {:?}", stopped.elapsed());

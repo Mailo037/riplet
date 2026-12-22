@@ -6,7 +6,9 @@
 
 Place the cursor in your document. Press **Ctrl+Win** to start and again to finish. You can also use the small bar above the taskbar. The microphone on **Home** saves the result in History for you to copy.
 
-In **Settings → Recording**, choose a microphone and language. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
+In **Settings → Recording**, choose a microphone and language. **Auto-detect** recognizes every language in the list except Afrikaans. If words come out in another language or alphabet, choose yours instead. Accuracy differs: Italian, German, English and French work best, while Danish, Croatian and Estonian need more corrections.
+
+**Afrikaans** needs one more download of about 580 MB, offered right below the language. It uses a second speech engine that runs on your processor, so your words appear after you stop speaking. This can take from several seconds to most of a minute, depending on your processor. Expect more corrections than in English or German, and some Dutch spellings. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
 
 - **Tap to toggle** starts and stops recording on separate presses.
 - **Hold to talk** records until you release the shortcut.
@@ -24,7 +26,7 @@ Press **Esc** to cancel during recording. Pause and resume from the small bar or
 | Fast mode | Dictate with just the speech model. You can clean up the text in History later with a text model. |
 | Insert text | Choose direct typing or a temporary clipboard paste. Clipboard paste requires empty or plain-text contents. Riplet tries to restore those contents unless you copied something else. |
 | App styles · Beta | Enter an executable name such as `outlook.exe`. Default, Formal and Chat use the text model even in Fast mode. Verbatim skips cleanup. |
-| Translation · Beta | Choose English or German. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |
+| Translation · Beta | Speak any supported language and choose English or German for the result. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |
 | Voice editing · Beta | Enable it, select up to 4,000 characters in a supported Windows app and press **Ctrl+Alt+Shift+E**. Say how to change the selection and press the shortcut again. |
 
 **Voice editing can replace text in another app.** Compare both versions. Riplet checks the selected text again before replacing it. If the selection changed or the app does not expose it through Windows UI Automation, use **Copy result** when available. Discarding a preview leaves the document unchanged.

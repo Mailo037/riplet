@@ -28,6 +28,7 @@ pub struct CatalogModel {
 
 pub const DEFAULT_SPEECH_MODEL_ID: &str = "nemotron-3.5-asr-0.6b";
 pub const DEFAULT_TEXT_MODEL_ID: &str = "qwen3.5-0.8b";
+pub const WHISPER_MODEL_ID: &str = "whisper-large-v3-turbo";
 
 pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
@@ -80,7 +81,24 @@ pub const CATALOG: &[CatalogModel] = &[
         size: 5_680_522_464,
         sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
     },
+    // Extra speech model for languages in `languages::needs_whisper`, run by `whisper.rs`.
+    CatalogModel {
+        id: WHISPER_MODEL_ID,
+        kind: "whisper",
+        label: "Whisper large v3 turbo",
+        detail: "Extra speech languages",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+        size: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+    },
 ];
+
+/// The folder that holds Riplet's models and engines.
+pub fn data_directory() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|base| std::path::PathBuf::from(base).join("app.riplet.desktop"))
+}
 
 /// Look up a catalog model; `None` selects the default model for `kind`.
 pub fn catalog_model(kind: &str, id: Option<&str>) -> Result<&'static CatalogModel, String> {
@@ -88,6 +106,7 @@ pub fn catalog_model(kind: &str, id: Option<&str>) -> Result<&'static CatalogMod
         (_, Some(id)) => id,
         ("speech", None) => DEFAULT_SPEECH_MODEL_ID,
         ("text", None) => DEFAULT_TEXT_MODEL_ID,
+        ("whisper", None) => WHISPER_MODEL_ID,
         _ => return Err("Unknown model kind; expected 'speech' or 'text'".into()),
     };
     CATALOG
@@ -180,12 +199,9 @@ pub fn engine(configured: &str, kind: &str) -> Engine {
     ) {
         return custom;
     }
-    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+    let Some(root) = data_directory().map(|data| data.join("runtimes")) else {
         return custom;
     };
-    let root = std::path::PathBuf::from(base)
-        .join("app.riplet.desktop")
-        .join("runtimes");
     let Some(manifest) = std::fs::read(root.join("runtimes.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())

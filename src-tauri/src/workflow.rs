@@ -74,12 +74,12 @@ fn task_prompt(
     raw: &str,
     dictionary: &[DictionaryEntry],
     style: &str,
-    language: &str,
+    settings: &Settings,
 ) -> String {
     match task {
         Task::Edit(original) => prompt::edit(original, raw),
-        Task::Translate => prompt::translate(raw, language),
-        _ => prompt::styled(raw, dictionary, style),
+        Task::Translate => prompt::translate(raw, &settings.translation),
+        _ => prompt::styled(raw, dictionary, style, &settings.language),
     }
 }
 
@@ -92,7 +92,7 @@ pub(super) fn preload_text(
     if settings.fast_mode {
         return None;
     }
-    let prompt = task_prompt(task, "hello", &[], style, &settings.translation);
+    let prompt = task_prompt(task, "hello", &[], style, settings);
     inference::TextPreload::start(&text_settings(settings, task), prompt)
 }
 
@@ -240,11 +240,11 @@ impl DictationManager {
             server.and_then(|mut model| {
                 let text = match &task {
                     Task::Edit(_) => model.refine(
-                        &task_prompt(&task, &raw, &dict, &style, &settings.translation),
+                        &task_prompt(&task, &raw, &dict, &style, &settings),
                         &self.cancelled,
                     ),
                     _ => model.refine_long(&raw, &self.cancelled, |chunk| {
-                        task_prompt(&task, chunk, &dict, &style, &settings.translation)
+                        task_prompt(&task, chunk, &dict, &style, &settings)
                     }),
                 }?;
                 model.release(model_settings.warm_minutes);
@@ -559,7 +559,7 @@ pub(super) async fn retranscribe(
     id: i64,
     language: String,
 ) -> Result<(), String> {
-    if !matches!(language.as_str(), "auto" | "de-DE" | "en-US") {
+    if !crate::languages::supported(&language) {
         return Err("Choose a supported language.".into());
     }
     let manager = state.inner().clone();
