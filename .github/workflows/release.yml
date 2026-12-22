@@ -197,7 +197,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BETA: Riplet for Mac and Linux is in beta. Both were tested on cloud computers only, so please [report](https://github.com/Mailo037/riplet/issues) what doesn’t work.
+          BETA: Riplet for Mac, Linux and Android is in beta. They were tested on cloud computers only, and the Android app not yet with a real microphone. Please [report](https://github.com/Mailo037/riplet/issues) what doesn’t work.
         run: |
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Riplet $GITHUB_REF_NAME" --notes "$BETA" --generate-notes --latest
