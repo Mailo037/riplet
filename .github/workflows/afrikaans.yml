@@ -146,4 +146,11 @@ jobs:
           - `ggml-fluister-turbo-q5_0.bin` is [Fluister turbo](https://huggingface.co/digiphyte/fluister-turbo-transformers) by DigiPhyte (MIT), converted and compressed for whisper.cpp. It is based on OpenAI Whisper (Apache 2.0). The licences and notices are in the zip.
           NOTES
           # A prerelease is never "latest", which the app's updater reads.
-          gh release create "$GITHUB_REF_NAME" whisper-vulkan-x64.zip ggml-fluister-turbo-q5_0.bin SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "Afrikaans speech files ($GITHUB_REF_NAME)" --notes-file notes.md
+          title="Afrikaans speech files ($GITHUB_REF_NAME)"
+          # The tag may come from a release made on the website. Then only the files are missing.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --title "$title" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "$title" --notes-file notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" whisper-vulkan-x64.zip ggml-fluister-turbo-q5_0.bin SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
