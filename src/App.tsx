@@ -1,6 +1,8 @@
 import { useAppUpdate } from './hooks';
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { useDictation, useModelDownloads, useSettings, useShowCards, useTheme } from './hooks';
+import { useDictation, useModelDownloads, useSettings, useShowCards, useTheme, useWelcome } from './hooks';
+import { Onboarding } from './Onboarding';
+import { useSetup } from './Setup';
 import { api, desktopAvailable, errorMessage, type Review } from './ipc';
 import { phaseDetails } from './phase';
 import { DictionaryPage } from './pages/Dictionary';
@@ -14,6 +16,7 @@ import { Button, IconButton, Notice, Scroll } from './ui/base';
 import { Icon, type IconName } from './ui/Icon';
 import { useLayers } from './ui/layers';
 import './workflow.css';
+import './setup.css';
 
 type Page = 'home' | 'history' | 'insights' | 'dictionary' | 'settings';
 const SIDEBAR_KEY = 'riplet.sidebarCollapsed';
@@ -135,8 +138,10 @@ export default function App() {
   }, [importAudio, toast]);
   const downloads = useModelDownloads();
   const store = useSettings(downloads.completedVersion);
+  const setup = useSetup(store, downloads);
+  const welcome = useWelcome(store);
   const sidebar = useRef<HTMLElement>(null);
-  useSidebarHover(sidebar, false);
+  useSidebarHover(sidebar, welcome.open !== false);
 
   useEffect(() => { try { localStorage.setItem(SIDEBAR_KEY, String(collapsed)); } catch { /* Storage may be unavailable. */ } }, [collapsed]);
   useEffect(() => {
@@ -164,8 +169,8 @@ export default function App() {
     setPage(next);
   };
   const link = (id: Page, label: string, icon: IconName) => <button key={id} type="button" className="nav-link" aria-label={label} data-tooltip={label} aria-current={page === id ? 'page' : undefined} onClick={() => openPage(id)}><Icon name={icon} /><span>{label}</span></button>;
-  return <div className={`frame ${collapsed ? 'sidebar-collapsed' : ''}`} onContextMenu={openAppMenu}>
-    <Titlebar title="Riplet" leading={<IconButton className="titlebar-sidebar" icon="sidebar" size={16} label={collapsed ? 'Open sidebar' : 'Close sidebar'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} />}>
+  return <div className={`frame ${collapsed ? 'sidebar-collapsed' : ''}`} onContextMenu={welcome.open === false ? openAppMenu : undefined}>
+    <Titlebar title="Riplet" leading={welcome.open === false && <IconButton className="titlebar-sidebar" icon="sidebar" size={16} label={collapsed ? 'Open sidebar' : 'Close sidebar'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} />}>
       {fileActive && <div className="file-progress fade"><span role="status">{label}</span><Button disabled={dictation.busy} onClick={() => void dictation.cancel()}>Cancel</Button></div>}
       <IconButton icon="sun" size={16} className="theme-button" label="Choose theme" aria-haspopup="menu" onClick={(event) => {
       const box = event.currentTarget.getBoundingClientRect();
@@ -175,7 +180,8 @@ export default function App() {
         { label: 'Dark', icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
       ], box);
     }} /></Titlebar>
-    <div className="body">
+    {welcome.open && <Onboarding dictation={dictation} store={store} downloads={downloads} setup={setup} start={welcome.start} onFinish={() => { openPage('home'); welcome.finish(); }} />}
+    {welcome.open === false && <div className="body">
       <aside ref={sidebar} className="sidebar">
         <nav aria-label="Pages">{pages.map(({ id, label, icon }) => link(id, label, icon))}</nav>
         <div>
@@ -185,16 +191,13 @@ export default function App() {
         </div>
       </aside>
       <main key={page}><Scroll><div className="page">
-        {page === 'home' && <HomePage dictation={dictation} store={store} showCards={showCards} onHideCards={hideCards} onOpen={(next) => { if (next === 'models') { setSection('models'); openPage('settings'); } else openPage(next); }} />}
+        {page === 'home' && <HomePage dictation={dictation} store={store} setup={setup} onSetup={() => welcome.show(1)} showCards={showCards} onHideCards={hideCards} onOpen={(next) => { if (next === 'models') { setSection('models'); openPage('settings'); } else openPage(next); }} />}
         {page === 'history' && <HistoryPage dictation={dictation} initialQuery={historyQuery} learnCorrections={store.settings?.learn_corrections ?? !desktopAvailable} />}
-        {page === 'insights' && <InsightsPage dictation={dictation} store={store} onSearchHistory={(word) => { setHistoryQuery(word); setPage('history'); }} onOpen={(next) => {
-          if (next === 'writing' || next === 'models') { setSection(next === 'writing' ? 'appStyles' : next); openPage('settings'); }
-          else openPage(next);
-        }} />}
+        {page === 'insights' && <InsightsPage dictation={dictation} onSearchHistory={(word) => { setHistoryQuery(word); setPage('history'); }} />}
         {page === 'dictionary' && <DictionaryPage showCards={showCards} onHideCards={hideCards} />}
-        {page === 'settings' && <SettingsPage appUpdate={appUpdate} canInstall={canImport} section={section} onSection={setSection} store={store} downloads={downloads} theme={theme} onTheme={setTheme} showCards={showCards} onShowCards={changeCards} />}
+        {page === 'settings' && <SettingsPage appUpdate={appUpdate} canInstall={canImport} section={section} onSection={setSection} store={store} downloads={downloads} setup={setup} onIntroduction={() => welcome.show(0)} theme={theme} onTheme={setTheme} showCards={showCards} onShowCards={changeCards} />}
       </div></Scroll></main>
-    </div>
+    </div>}
     {snapshot?.review && <ReviewDialog key={snapshot.review.id} review={snapshot.review} />}
   </div>;
 }

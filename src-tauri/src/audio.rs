@@ -138,6 +138,10 @@ impl AudioFeed {
         Ok(std::mem::take(&mut buffer.samples))
     }
 
+    pub fn samples(&self) -> Result<Vec<i16>, String> {
+        Ok(self.buffer.lock().map_err(|e| e.to_string())?.samples.clone())
+    }
+
     pub fn read(&self, cursor: &mut usize) -> Result<Vec<u8>, String> {
         let buffer = self.buffer.lock().map_err(|e| e.to_string())?;
         let samples = &buffer.samples;

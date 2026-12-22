@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   api, desktopAvailable, errorMessage,
-  type ModelDownloadProgress, type ModelKind, type RuntimeStatus, type Settings, type Snapshot,
+  type Dock, type ModelDownloadProgress, type ModelKind, type RuntimeStatus, type Settings, type Snapshot,
 } from './ipc';
 
 // Only the visible meters need the frequent audio events.
@@ -84,7 +84,13 @@ export function useOverlaySettings() {
       void subscription.then((stop) => stop?.());
     };
   }, []);
-  return { preview: settings?.overlay_preview ?? false, compact: settings?.compact_overlay ?? false };
+  return {
+    preview: settings?.overlay_preview ?? false,
+    compact: settings?.compact_overlay ?? false,
+    dock: settings?.overlay_dock ?? 'bottom',
+    // The bar must be drawn at its new place before the saved settings come back.
+    setDock: (dock: Dock) => setSettings((old) => old && { ...old, overlay_dock: dock }),
+  };
 }
 
 export function useDictation() {
@@ -146,6 +152,7 @@ export function useDictation() {
 export type Dictation = ReturnType<typeof useDictation>;
 
 type DownloadTask = ModelKind | 'engines' | 'pair';
+const modelNames: Record<ModelKind, string> = { speech: 'Speech model', text: 'Text model', whisper: 'Extra speech model' };
 
 export function useModelDownloads() {
   const [active, setActive] = useState<DownloadTask | null>(null);
@@ -164,7 +171,7 @@ export function useModelDownloads() {
     let mounted = true;
     let unlisten: (() => void) | undefined;
     api.onModelDownloadProgress((next) => {
-      if (!mounted || (next.kind !== 'speech' && next.kind !== 'text')) return;
+      if (!mounted || !(next.kind in modelNames)) return;
       if (activeRef.current === 'pair') {
         setProgress(next);
         return;
@@ -181,10 +188,10 @@ export function useModelDownloads() {
         setProgress(null);
         setCanceling(false);
         if (stage === 'complete' || stage === 'completed' || stage === 'done') {
-          setMessage(`${next.kind === 'speech' ? 'Speech' : 'Text'} model downloaded.`);
+          setMessage(`${modelNames[next.kind]} downloaded.`);
           setCompletedVersion((version) => version + 1);
         } else if (stage === 'error' || stage === 'failed') {
-          setError(`${next.kind === 'speech' ? 'Speech' : 'Text'} model download failed. Check your connection and free disk space.`);
+          setError(`${modelNames[next.kind]} download failed. Check your connection and free disk space.`);
         } else {
           setMessage('Model download stopped.');
         }
@@ -228,7 +235,7 @@ export function useModelDownloads() {
   function download(kind: ModelKind, model?: string) {
     return run(kind, async () => {
       await api.downloadModel(kind, model);
-      setMessage(`${kind === 'speech' ? 'Speech' : 'Text'} model downloaded.`);
+      setMessage(`${modelNames[kind]} downloaded.`);
     }, model);
   }
 
@@ -304,6 +311,8 @@ export function useSettings(version: number) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [engines, setEngines] = useState<RuntimeStatus | null>(null);
   const [ready, setReady] = useState<{ speech: boolean; text: boolean } | null>(null);
+  // Tells apart a fresh check from the state before the last download.
+  const [checkedVersion, setCheckedVersion] = useState(-1);
   const [error, setError] = useState<string | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
 
@@ -314,7 +323,8 @@ export function useSettings(version: number) {
   }, []);
   useEffect(() => {
     if (!desktopAvailable) return;
-    reload().catch((cause: unknown) => setError(`Could not load settings: ${errorMessage(cause)}`));
+    reload().catch((cause: unknown) => setError(`Could not load settings: ${errorMessage(cause)}`))
+      .finally(() => setCheckedVersion(version));
   }, [reload, version]);
 
   const speechEngine = settings?.asr_binary;
@@ -341,7 +351,7 @@ export function useSettings(version: number) {
     });
     return queue.current;
   }
-  return { settings, ready, engines, error, save };
+  return { settings, ready, engines, checkedVersion, error, save };
 }
 
 export type SettingsStore = ReturnType<typeof useSettings>;
@@ -400,6 +410,58 @@ export function useShowCards() {
     try { localStorage.setItem(CARDS_KEY, String(next)); } catch { /* Storage may be unavailable. */ }
     setShow(next);
   }] as const;
+}
+
+const WELCOMED_KEY = 'riplet.welcomed';
+
+function readWelcomed(): boolean {
+  try { return localStorage.getItem(WELCOMED_KEY) === 'true'; } catch { return false; }
+}
+
+// The introduction opens by itself only on a PC without a speech model. `null` means not decided yet.
+export function useWelcome(store: SettingsStore) {
+  const [start, setStart] = useState(0);
+  const [open, setOpen] = useState<boolean | null>(() => !desktopAvailable || readWelcomed() ? false : null);
+  const finish = useCallback(() => {
+    try { localStorage.setItem(WELCOMED_KEY, 'true'); } catch { /* Storage may be unavailable. */ }
+    setOpen(false);
+  }, []);
+  const { ready, checkedVersion } = store;
+  useEffect(() => {
+    if (open !== null || checkedVersion < 0) return;
+    if (!ready) setOpen(false);
+    else if (ready.speech) finish();
+    else setOpen(true);
+  }, [open, ready, checkedVersion, finish]);
+  return { open, start, show: (step: number) => { setStart(step); setOpen(true); }, finish };
+}
+
+export function useMicrophone(microphone: string | null) {
+  const [microphones, setMicrophones] = useState<string[]>([]);
+  const [testing, setTesting] = useState(false);
+  const [heard, setHeard] = useState<boolean | null>(null);
+  const [result, setResult] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!desktopAvailable) return;
+    api.listMicrophones().then(setMicrophones).catch((cause: unknown) => setError(`Could not find microphones: ${errorMessage(cause)}`));
+  }, []);
+  function reset() { setHeard(null); setResult(''); }
+  async function test() {
+    if (!desktopAvailable || testing) return;
+    setTesting(true);
+    setHeard(null);
+    setResult('Speak for three seconds. Nothing is saved.');
+    try {
+      const { peak, audio_detected } = await api.testMicrophone(microphone);
+      setHeard(audio_detected);
+      setResult(audio_detected ? `It hears you. Loudest: ${Math.round(peak * 100)}%` : 'Nothing heard. Is the microphone muted?');
+    } catch (cause) { setHeard(false); setResult(errorMessage(cause)); }
+    finally { setTesting(false); }
+  }
+  const names = microphone && !microphones.includes(microphone) ? [microphone, ...microphones] : microphones;
+  const options = [{ value: '', label: 'Windows default' }, ...names.map((name) => ({ value: name, label: name }))];
+  return { options, testing, heard, result, error, test, reset };
 }
 
 export function useAppUpdate() {

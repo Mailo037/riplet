@@ -6,13 +6,17 @@
 
 Place the cursor in your document. Press **Ctrl+Win** to start and again to finish. You can also use the small bar above the taskbar. The microphone on **Home** saves the result in History for you to copy.
 
-In **Settings → Recording**, choose a microphone and language. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
+In **Settings → Recording**, choose a microphone and language. **Auto-detect** recognizes every language in the list except Afrikaans. If words come out in another language or alphabet, choose yours instead. Accuracy differs: Italian, German, English and French work best, while Danish, Croatian and Estonian need more corrections.
+
+**Afrikaans** needs one more download of about 580 MB, offered right below the language. It uses a second speech engine that runs on your processor, so your words appear after you stop speaking. This can take from several seconds to most of a minute, depending on your processor. Expect more corrections than in English or German, and some Dutch spellings. You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
 
 - **Tap to toggle** starts and stops recording on separate presses.
 - **Hold to talk** records until you release the shortcut.
 - **Tap or hold** accepts both. A press of at least 300 milliseconds counts as a hold.
 
-Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
+Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. Hold the small bar and drag it to any edge or corner of the screen; it stays there and stands upright on the left and right. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
+
+If the speech engine stops during a recording, Riplet restarts it and transcribes the whole recording again.
 
 ## Write and insert text
 
@@ -24,7 +28,7 @@ Press **Esc** to cancel during recording. Pause and resume from the small bar or
 | Fast mode | Dictate with just the speech model. You can clean up the text in History later with a text model. |
 | Insert text | Choose direct typing or a temporary clipboard paste. Clipboard paste requires empty or plain-text contents. Riplet tries to restore those contents unless you copied something else. |
 | App styles · Beta | Enter an executable name such as `outlook.exe`. Default, Formal and Chat use the text model even in Fast mode. Verbatim skips cleanup. |
-| Translation · Beta | Choose English or German. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |
+| Translation · Beta | Speak any supported language and choose English or German for the result. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |
 | Voice editing · Beta | Enable it, select up to 4,000 characters in a supported Windows app and press **Ctrl+Alt+Shift+E**. Say how to change the selection and press the shortcut again. |
 
 **Voice editing can replace text in another app.** Compare both versions. Riplet checks the selected text again before replacing it. If the selection changed or the app does not expose it through Windows UI Automation, use **Copy result** when available. Discarding a preview leaves the document unchanged.
@@ -35,7 +39,7 @@ Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter se
 
 - **Dictionary → Words** pairs spoken phrases with preferred spellings.
 - **Dictionary → Snippets** stores exact text up to 10,000 characters. Say the trigger alone, for example “my signature”. Links and line breaks stay intact.
-- **Scratchpad** saves drafts automatically. Pin it to keep it above other windows. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
+- **Scratchpad** keeps your notes and saves them as you write. Open the list to switch or search (**Ctrl+F**), and press **+** or **Ctrl+N** for a new note. Move over a note in the list to pin it to the top, delete it or open it in a window of its own. **Ctrl+Shift+N** opens one more blank window. A note is open in one window at a time. A deleted note can be brought back for a few seconds. Dictated words appear at the cursor while you speak. Select text and choose **Improve** to correct and smooth it. With **Translate to** turned on in Settings, you can translate the selection too, and the small arrow next to it offers more languages. Check translations into a language you do not speak: small text models get some of them wrong. Both run on your PC and can be undone. Pin the window to keep it above others. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
 
 ## Review and recover text
 
@@ -49,6 +53,6 @@ If Windows blocks insertion, copy the result from History. If ordinary speech re
 
 In **Settings → Privacy**, set separate time limits for text and audio. Shortening a limit can delete existing items immediately. Expiring a dictation removes its attached audio too. Turning off **Save audio** stops saving new successful recordings. Failed dictations still keep recovery audio until a successful retry or the audio limit. **Forever** disables that expiry limit. Cleanup runs on startup, when limits change and hourly while running.
 
-In **Settings → Models → Engines**, **Keep speech model loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes and works with normal cleanup too.
+In **Settings → Models → Engines**, **Keep models loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes. The text model stays loaded only on a supported GPU and up to 1.5 GB in size, which includes Qwen3.5 0.8B and 2B.
 
 **Settings → General** controls the theme, full-screen bar and optional Windows startup. Closing the main window leaves Riplet in the notification area. Click its tray icon to reopen it or right-click and choose **Quit Riplet**. Press **Ctrl+B** to collapse or expand the sidebar.

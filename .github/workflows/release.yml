@@ -62,4 +62,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $manifest = Join-Path (Split-Path $env:INSTALLER) latest.json
-          gh release create $env:GITHUB_REF_NAME $env:INSTALLER "$env:INSTALLER.sig" $manifest --verify-tag --title "Riplet $env:GITHUB_REF_NAME" --generate-notes --latest
+          $files = $env:INSTALLER, "$env:INSTALLER.sig", $manifest
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:GITHUB_REF_NAME $files --verify-tag --title "Riplet $env:GITHUB_REF_NAME" --generate-notes --latest
+            exit $LASTEXITCODE
+          }
+          # Published on the website as a pre-release, which the app updater ignores until the files are there.
+          gh release upload $env:GITHUB_REF_NAME $files --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit $env:GITHUB_REF_NAME --prerelease=false --latest

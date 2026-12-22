@@ -58,17 +58,55 @@ fn configure_mode(settings: &mut Settings, task: &Task, style: &str) {
     }
 }
 
+/// Translation prefers an installed larger model over the quick cleanup model.
+fn text_settings(settings: &Settings, task: &Task) -> Settings {
+    let mut selected = settings.clone();
+    if matches!(task, Task::Translate) {
+        if let Some(path) = model_config::preferred_translation_model(settings) {
+            selected.text_model_path = Some(path);
+        }
+    }
+    selected
+}
+
+fn task_prompt(
+    task: &Task,
+    raw: &str,
+    dictionary: &[DictionaryEntry],
+    style: &str,
+    settings: &Settings,
+) -> String {
+    match task {
+        Task::Edit(original) => prompt::edit(original, raw),
+        Task::Translate => prompt::translate(raw, &settings.translation),
+        _ => prompt::styled(raw, dictionary, style, &settings.language),
+    }
+}
+
+/// Start loading the text model together with the recording.
+pub(super) fn preload_text(
+    settings: &Settings,
+    task: &Task,
+    style: &str,
+) -> Option<inference::TextPreload> {
+    if settings.fast_mode {
+        return None;
+    }
+    let prompt = task_prompt(task, "hello", &[], style, settings);
+    inference::TextPreload::start(&text_settings(settings, task), prompt)
+}
+
 fn insert_text(
     app: &tauri::AppHandle,
     target: isize,
     text: &str,
     method: &str,
 ) -> Result<(), String> {
-    if is_scratch(app, target) {
-        app.emit_to("scratchpad", "scratchpad-insert", text)
-            .map_err(|e| e.to_string())
-    } else {
-        windows::insert(target, text, method)
+    match scratchpad::label_of(app, target) {
+        Some(label) => app
+            .emit_to(label, "scratchpad-insert", text)
+            .map_err(|e| e.to_string()),
+        None => windows::insert(target, text, method),
     }
 }
 
@@ -169,6 +207,8 @@ impl DictationManager {
         } else {
             None
         };
+        // Dropping an unused preload keeps its server warm or stops it.
+        let preload = self.text.lock().map_err(|e| e.to_string())?.take();
         let refine = snippet.is_none() && !settings.fast_mode;
         if refine {
             self.transition(app, Phase::Refining)?;
@@ -185,25 +225,30 @@ impl DictationManager {
         }
         let result = if refine {
             let dict = self.storage.list_dictionary()?;
-            let model_settings = if matches!(task, Task::Translate) {
-                let mut selected = settings.clone();
-                if let Some(path) = crate::model_config::preferred_translation_model(&settings) {
-                    selected.text_model_path = Some(path);
-                }
-                selected
-            } else {
-                settings.clone()
+            let model_settings = text_settings(&settings, &task);
+            let server = match preload {
+                Some(preload) => preload.take(&self.cancelled).or_else(|error| {
+                    // Loading next to the speech model can fail on a full GPU. Try once more alone.
+                    eprintln!("Text engine preload: {error}");
+                    if !self.cancelled.load(Ordering::Acquire) {
+                        streaming::release_warm_server();
+                    }
+                    LlamaServer::start(&model_settings, &self.cancelled)
+                }),
+                None => LlamaServer::acquire(&model_settings, &self.cancelled),
             };
-            LlamaServer::start(&model_settings, &self.cancelled).and_then(|model| match &task {
-                Task::Edit(original) => {
-                    model.refine(&prompt::edit(original, &raw), &self.cancelled)
-                }
-                Task::Translate => model.refine_long(&raw, &self.cancelled, |chunk| {
-                    prompt::translate(chunk, &settings.translation)
-                }),
-                _ => model.refine_long(&raw, &self.cancelled, |chunk| {
-                    prompt::styled(chunk, &dict, &style)
-                }),
+            server.and_then(|mut model| {
+                let text = match &task {
+                    Task::Edit(_) => model.refine(
+                        &task_prompt(&task, &raw, &dict, &style, &settings),
+                        &self.cancelled,
+                    ),
+                    _ => model.refine_long(&raw, &self.cancelled, |chunk| {
+                        task_prompt(&task, chunk, &dict, &style, &settings)
+                    }),
+                }?;
+                model.release(model_settings.warm_minutes);
+                Ok(text)
             })
         } else {
             Ok(snippet.unwrap_or_else(|| raw.clone()))
@@ -311,16 +356,13 @@ impl DictationManager {
         match action {
             Action::PasteLast(target) => {
                 let text = self.storage.last_dictation()?;
-                if is_scratch(app, target) {
-                    app.emit_to("scratchpad", "scratchpad-insert", text)
-                        .map_err(|e| e.to_string())
+                let method = self.storage.get_settings()?.paste_method.clone();
+                let target = if is_scratch(app, target) {
+                    target
                 } else {
-                    windows::insert(
-                        windows::insertion_target(target),
-                        &text,
-                        &self.storage.get_settings()?.paste_method,
-                    )
-                }
+                    windows::insertion_target(target)
+                };
+                insert_text(app, target, &text, &method)
             }
             Action::Start(t) | Action::Toggle(t) => self.start_task(app, t, Task::Dictate),
             Action::Edit(t) => self.start_task(app, t, Task::Edit(String::new())),
@@ -331,19 +373,7 @@ impl DictationManager {
 }
 
 pub(super) fn is_scratch(app: &tauri::AppHandle, target: isize) -> bool {
-    #[cfg(windows)]
-    {
-        target != 0
-            && app
-                .get_webview_window("scratchpad")
-                .and_then(|w| w.hwnd().ok())
-                .is_some_and(|h| h.0 as isize == target)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (app, target);
-        false
-    }
+    scratchpad::label_of(app, target).is_some()
 }
 
 fn show_main(app: &tauri::AppHandle) {
@@ -469,7 +499,7 @@ fn process_file(
     }
     let result = (|| {
         let mut settings = manager.configure(app, 0, task)?;
-        streaming::release_warm_server();
+        release_engines();
         if let Some(language) = language {
             settings.language = language;
         }
@@ -486,6 +516,60 @@ fn process_file(
     }
     manager.worker_running.store(false, Ordering::Release);
     result
+}
+
+static REWRITE_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn cancel_rewrite() {
+    REWRITE_CANCELLED.store(true, Ordering::Release);
+}
+
+/// Improves text that is selected in Scratchpad, or translates it when there is a `language`,
+/// for example "Spanish". Nothing is saved here.
+pub(super) async fn rewrite_text(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    text: String,
+    language: Option<String>,
+) -> Result<String, String> {
+    if text.trim().is_empty() || text.chars().count() > 4000 {
+        return Err("Select up to 4,000 characters.".into());
+    }
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut settings = manager.storage.get_settings()?;
+        if language.is_some() {
+            if let Some(path) = crate::model_config::preferred_translation_model(&settings) {
+                settings.text_model_path = Some(path);
+            }
+        }
+        {
+            // A dictation and this share the graphics card, so only one runs at a time.
+            let _lock = manager.controls.lock().map_err(|e| e.to_string())?;
+            let phase = manager.snapshot.lock().map_err(|e| e.to_string())?.phase;
+            if !matches!(
+                phase,
+                Phase::Idle | Phase::Completed | Phase::Error | Phase::Cancelled
+            ) || manager.worker_running.swap(true, Ordering::AcqRel)
+            {
+                return Err("Riplet is still busy. Try again shortly.".into());
+            }
+        }
+        REWRITE_CANCELLED.store(false, Ordering::Release);
+        streaming::release_warm_server();
+        let result = (|| {
+            let mut server = LlamaServer::acquire(&settings, &REWRITE_CANCELLED)?;
+            let result = server.rewrite(&text, &REWRITE_CANCELLED, |chunk| match &language {
+                Some(language) => prompt::translate_into(chunk, language),
+                None => prompt::edit(chunk, prompt::IMPROVE),
+            })?;
+            server.release(settings.warm_minutes);
+            Ok(result)
+        })();
+        manager.worker_running.store(false, Ordering::Release);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 pub(super) async fn import_audio(
@@ -514,7 +598,7 @@ pub(super) async fn retranscribe(
     id: i64,
     language: String,
 ) -> Result<(), String> {
-    if !matches!(language.as_str(), "auto" | "de-DE" | "en-US") {
+    if !crate::languages::supported(&language) {
         return Err("Choose a supported language.".into());
     }
     let manager = state.inner().clone();

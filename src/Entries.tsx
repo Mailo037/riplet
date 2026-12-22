@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { detectCorrection, type Correction } from './corrections';
 import { api, desktopAvailable, errorMessage, type HistoryEntry } from './ipc';
+import { languages } from './languages';
 import { Icon } from './ui/Icon';
 import { useHistoryCleanup, usePlayback } from './hooks';
 import { Button, IconButton, Reveal, Select } from './ui/base';
@@ -158,7 +159,7 @@ function EntryRow({ entry, open, playing, loading, working, cleanupBusy, allowTr
               <Button kind="main" icon="check" disabled={saving || !draft.trim() || draft.trim() === clean} onClick={() => void saveEdit()}>{saving ? 'Saving' : 'Save text'}</Button>
             </div>
           </div> : <>
-            <p key={raw ? 'raw' : 'clean'} className="fade" lang={entry.language === 'auto' ? undefined : entry.language}>{text || 'No text'}</p>
+            <p key={raw ? 'raw' : 'clean'} className="fade" dir="auto" lang={entry.language === 'auto' ? undefined : entry.language}>{text || 'No text'}</p>
             <div className="actions">
               {clean && <Button icon="pencil" onClick={startEditing}>Edit text</Button>}
               {hasRaw && <Button onClick={() => setRaw(!raw)}>{raw ? 'Show clean' : 'Show raw'}</Button>}
@@ -178,9 +179,7 @@ function EntryRow({ entry, open, playing, loading, working, cleanupBusy, allowTr
           {entry.has_audio && choosingLanguage && <div className="transcribe-options fade">
             <span>Choose the language in the recording.</span>
             <div className="actions">
-              <Select label="Recording language" disabled={!canTranscribe} value={language} options={[
-                { value: 'auto', label: 'Auto-detect' }, { value: 'en-US', label: 'English' }, { value: 'de-DE', label: 'German' },
-              ]} onChange={setLanguage} />
+              <Select label="Recording language" disabled={!canTranscribe} value={language} options={languages} onChange={setLanguage} />
               <Button kind="main" disabled={!canTranscribe} onClick={() => void transcribe()}>{transcribing ? 'Working' : 'Preview'}</Button>
             </div>
           </div>}

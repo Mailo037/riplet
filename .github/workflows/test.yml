@@ -1,0 +1,55 @@
+name: Windows tests
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      # The native build expects the finished frontend in dist.
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      # A fresh and a repeated setup with Windows PowerShell, as the app runs it.
+      - name: Install the engines
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP/riplet"
+          foreach ($try in 1..2) {
+            $time = Measure-Command { powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-runtimes.ps1 | Out-Host }
+            if ($LASTEXITCODE -ne 0) { throw 'Engine setup failed' }
+            "Setup $try took $($time.TotalSeconds) s"
+          }
+          Get-Content "$env:LOCALAPPDATA/app.riplet.desktop/runtimes/runtimes.json"
+      # Afrikaans runs on the optional Whisper engine. The clip is from the public FLEURS set (CC BY 4.0).
+      - name: Transcribe Afrikaans with the extra engine
+        run: |
+          $dir = "$env:RUNNER_TEMP/whisper"
+          New-Item -ItemType Directory $dir | Out-Null
+          curl.exe -sSfL --retry 3 -o "$dir/whisper-bin-x64.zip" https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip
+          curl.exe -sSfL --retry 3 -o "$dir/ggml-large-v3-turbo-q5_0.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+          curl.exe -sSfL --retry 3 -r 0-3000000 -o "$dir/clips.tar.gz" https://huggingface.co/datasets/google/fleurs/resolve/main/data/af_za/audio/dev.tar.gz
+          # The archive is cut off on purpose, so tar reports an error after the first clips.
+          tar -xzf "$dir/clips.tar.gz" -C $dir 2>$null
+          $clip = Get-ChildItem $dir -Recurse -Filter *.wav | Sort-Object LastWriteTime | Select-Object -First 1
+          Move-Item $clip.FullName "$dir/speech.wav"
+          $env:RIPLET_TEST_WHISPER = $dir
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib afrikaans -- --ignored --nocapture
+          exit $LASTEXITCODE

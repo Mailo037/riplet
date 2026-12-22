@@ -1,18 +1,23 @@
 mod audio;
+mod dock;
 mod downloader;
 mod inference;
+mod languages;
 mod model_config;
 mod phase;
 mod process;
 mod prompt;
 mod retention;
 mod runtime;
+mod scratchpad;
 mod storage;
 mod streaming;
+mod whisper;
 mod windows;
 mod workflow;
 
 use audio::Capture;
+use dock::Dock;
 use inference::{LlamaServer, NemoSpeech, SpeechEngine};
 use phase::Phase;
 use serde::Serialize;
@@ -51,6 +56,12 @@ impl Default for Snapshot {
     }
 }
 
+/// Stop both idle engines before their files or settings change.
+fn release_engines() {
+    streaming::release_warm_server();
+    inference::release_warm_text();
+}
+
 struct DictationManager {
     controls: Mutex<()>,
     settings_lock: Mutex<()>,
@@ -59,6 +70,8 @@ struct DictationManager {
     snapshot: Mutex<Snapshot>,
     capture: Mutex<Option<Capture>>,
     speech: Mutex<Option<streaming::SpeechStream>>,
+    /// Text engine that loads while the user is speaking.
+    text: Mutex<Option<inference::TextPreload>>,
     session_settings: Mutex<Option<Settings>>,
     target: Mutex<isize>,
     cancelled: Arc<AtomicBool>,
@@ -68,8 +81,20 @@ struct DictationManager {
     overlay_over_fullscreen: AtomicBool,
     /// Width and height of the pill as it is drawn now.
     overlay_area: Mutex<(f64, f64)>,
+    overlay_dock: Mutex<Dock>,
+    overlay_dragging: AtomicBool,
 }
 impl DictationManager {
+    fn overlay_dock(&self) -> Dock {
+        self.overlay_dock
+            .lock()
+            .map(|dock| *dock)
+            .unwrap_or_default()
+    }
+    fn set_overlay_dock(&self, dock: Dock) -> Result<(), String> {
+        *self.overlay_dock.lock().map_err(|e| e.to_string())? = dock;
+        Ok(())
+    }
     fn publish(&self, app: &tauri::AppHandle) {
         if let Ok(snapshot) = self.snapshot.lock().map(|s| s.clone()) {
             windows::set_recording(matches!(snapshot.phase, Phase::Starting | Phase::Recording));
@@ -100,6 +125,9 @@ impl DictationManager {
     }
     fn fail(&self, app: &tauri::AppHandle, message: String) {
         eprintln!("Riplet dictation: {message}");
+        if let Ok(mut text) = self.text.lock() {
+            text.take();
+        }
         if let Ok(mut snapshot) = self.snapshot.lock() {
             if snapshot.phase.can_transition(Phase::Error) {
                 let _ = snapshot.phase.transition(Phase::Error);
@@ -164,6 +192,11 @@ impl DictationManager {
         let feed = capture.feed();
         *self.capture.lock().map_err(|e| e.to_string())? = Some(capture);
         self.transition(app, Phase::Recording)?;
+        let preload = {
+            let state = self.snapshot.lock().map_err(|e| e.to_string())?;
+            workflow::preload_text(&settings, &state.task, &state.style)
+        };
+        *self.text.lock().map_err(|e| e.to_string())? = preload;
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         let partial_manager = self.clone();
         let partial_app = app.clone();
@@ -201,7 +234,8 @@ impl DictationManager {
         let manager = self.clone();
         let app = app.clone();
         std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(130));
+            // Short enough that the sound wave follows the voice.
+            std::thread::sleep(Duration::from_millis(50));
             if manager.generation.load(Ordering::Acquire) != generation {
                 break;
             }
@@ -311,7 +345,7 @@ impl DictationManager {
             .ok_or("Dictation settings are unavailable.")?;
         let transcript = match result {
             Ok(transcript) => transcript,
-            Err(error) => {
+            Err(mut error) => {
                 if error != "Cancelled"
                     && !self.cancelled.load(Ordering::Acquire)
                     && self.snapshot.lock().map_err(|e| e.to_string())?.mode == "dictate"
@@ -328,6 +362,7 @@ impl DictationManager {
                     audio::write_wav(audio.path(), &samples, rate)?;
                     audio.persist(&destination).map_err(|e| e.to_string())?;
                     eprintln!("Recording retained for recovery: {}", destination.display());
+                    error.push_str(" Your recording is in History.");
                     let partial = self
                         .snapshot
                         .lock()
@@ -365,6 +400,7 @@ impl DictationManager {
         drop(state);
         self.capture.lock().map_err(|e| e.to_string())?.take();
         self.speech.lock().map_err(|e| e.to_string())?.take();
+        self.text.lock().map_err(|e| e.to_string())?.take();
         self.publish(app);
         self.storage.end_draft(false)?;
         Ok(())
@@ -401,6 +437,14 @@ async fn download_model(
                 .app_local_data_dir()
                 .map_err(|e| e.to_string())?
                 .join("models");
+            if kind == "whisper" {
+                let data = app
+                    .path()
+                    .app_local_data_dir()
+                    .map_err(|e| e.to_string())?;
+                whisper::install(&app, &data, &worker.download_cancelled)?;
+                return Ok(String::new());
+            }
             let path = downloader::download(
                 &kind,
                 model.as_deref(),
@@ -418,6 +462,8 @@ async fn download_model(
             worker.storage.save_settings(settings)?;
             if kind == "speech" {
                 streaming::release_warm_server();
+            } else {
+                inference::release_warm_text();
             }
             let _ = app.emit("settings-changed", ());
             Ok::<_, String>(path.to_string_lossy().into_owned())
@@ -471,7 +517,7 @@ async fn install_local_runtimes(
         let current = runtime::status(&settings);
         let setup = pair.unwrap_or(false);
         if !setup || !current.speech.available || !current.text.available {
-            streaming::release_warm_server();
+            release_engines();
             let file = tempfile::Builder::new()
                 .suffix(".ps1")
                 .tempfile()
@@ -558,7 +604,10 @@ struct MicrophoneTest {
 }
 
 #[tauri::command]
-async fn test_microphone(microphone: Option<String>) -> Result<MicrophoneTest, String> {
+async fn test_microphone(
+    app: tauri::AppHandle,
+    microphone: Option<String>,
+) -> Result<MicrophoneTest, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let capture = Capture::start(microphone.as_deref())?;
         let mut peak = 0.0f32;
@@ -567,7 +616,10 @@ async fn test_microphone(microphone: Option<String>) -> Result<MicrophoneTest, S
             if let Some(error) = capture.device_error() {
                 return Err(format!("Microphone stopped: {error}"));
             }
-            peak = peak.max(capture.level());
+            let level = capture.level();
+            peak = peak.max(level);
+            // The introduction shows the voice while it listens.
+            let _ = app.emit_to("main", "microphone-level", level);
         }
         Ok(MicrophoneTest {
             peak,
@@ -672,7 +724,7 @@ async fn retry_recording(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let result: Result<(), String> = (|| {
             worker.transition(&app, Phase::FinalizingAsr)?;
-            streaming::release_warm_server();
+            release_engines();
             let settings = worker.storage.get_settings()?;
             let raw = NemoSpeech.transcribe(&file, &settings, &worker.cancelled)?;
             worker.process_text(&app, raw, settings, None)?;
@@ -723,7 +775,7 @@ fn save_settings(
     state: tauri::State<'_, Arc<DictationManager>>,
     settings: Settings,
 ) -> Result<(), String> {
-    if !matches!(settings.language.as_str(), "auto" | "de-DE" | "en-US") {
+    if !languages::supported(&settings.language) {
         return Err("Choose a supported speech language.".into());
     }
     settings.preferences.validate()?;
@@ -755,12 +807,21 @@ fn save_settings(
     state
         .overlay_over_fullscreen
         .store(settings.overlay_over_fullscreen, Ordering::Relaxed);
+    let dock = Dock::parse(&settings.overlay_dock).unwrap_or_default();
+    if dock != state.overlay_dock() {
+        state.set_overlay_dock(dock)?;
+        if let Some(area) = windows::cursor_work_area() {
+            place_overlay(&app, area, dock);
+        }
+    }
     if previous.speech_model_path != settings.speech_model_path
+        || previous.text_model_path != settings.text_model_path
         || previous.asr_binary != settings.asr_binary
+        || previous.llama_binary != settings.llama_binary
         || previous.fast_mode != settings.fast_mode
         || previous.warm_minutes != settings.warm_minutes
     {
-        streaming::release_warm_server();
+        release_engines();
     }
     let _ = app.emit("settings-changed", ());
     if previous.history_days != settings.history_days || previous.audio_days != settings.audio_days
@@ -854,11 +915,12 @@ fn list_models(
     state: tauri::State<'_, Arc<DictationManager>>,
 ) -> Result<Vec<ModelOption>, String> {
     let settings = state.storage.get_settings()?;
-    let directory = app
+    let data = app
         .path()
         .app_local_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("models");
+        .map_err(|e| e.to_string())?;
+    let directory = data.join("models");
+    let whisper = whisper::installed(&data);
     Ok(model_config::CATALOG
         .iter()
         .map(|model| {
@@ -875,8 +937,12 @@ fn list_models(
                 detail: model.detail,
                 size: model.size,
                 // Downloads are checksum-verified before they get their final name.
-                installed: std::fs::metadata(&path)
-                    .is_ok_and(|meta| meta.is_file() && meta.len() == model.size),
+                installed: if model.kind == "whisper" {
+                    whisper
+                } else {
+                    std::fs::metadata(&path)
+                        .is_ok_and(|meta| meta.is_file() && meta.len() == model.size)
+                },
                 active: configured == Some(path_text.as_str()),
                 recommended: matches!(
                     model.id,
@@ -888,32 +954,30 @@ fn list_models(
         .collect())
 }
 
-/// The pill grows inside a see-through window of one fixed size, so nothing jumps.
-/// Keep it big enough for the widest and highest pill in `src/Overlay.tsx`.
-const PILL_WINDOW: (f64, f64) = (440.0, 190.0);
-/// Space under the pill inside the window, and room around it for its small overshoot.
-const PILL_BOTTOM: f64 = 8.0;
-const PILL_ROOM: f64 = 8.0;
-
 /// Keep the pill on the pointer's display independently of the insertion target.
-fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32)) {
+fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32), dock: Dock) {
     let Some(window) = app.get_webview_window("overlay") else {
         return;
     };
     let _ = window.set_focusable(false);
-    let (width, height) = PILL_WINDOW;
     let (left, top, area_width, area_height) = area;
-    // Move first: another monitor can have another scale.
-    let _ = window.set_position(tauri::PhysicalPosition::new(
-        left + area_width / 2,
-        top + area_height / 2,
-    ));
-    let _ = window.set_size(tauri::LogicalSize::new(width, height));
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let _ = window.set_position(tauri::PhysicalPosition::new(
-        left + (area_width - (width * scale).round() as i32) / 2,
-        top + area_height - (height * scale).round() as i32,
-    ));
+    let target = |window: &tauri::WebviewWindow| {
+        dock.window_position(area, window.scale_factor().unwrap_or(1.0))
+    };
+    // After dragging it is already there. Moving it again would show.
+    let there = window
+        .outer_position()
+        .is_ok_and(|place| (place.x, place.y) == target(&window));
+    if !there {
+        // Move first: another monitor can have another scale.
+        let _ = window.set_position(tauri::PhysicalPosition::new(
+            left + (area_width - (dock::WINDOW.0 as i32)) / 2,
+            top + (area_height - (dock::WINDOW.1 as i32)) / 2,
+        ));
+        let _ = window.set_size(tauri::LogicalSize::new(dock::WINDOW.0, dock::WINDOW.1));
+        let (x, y) = target(&window);
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
     apply_overlay_area(app);
 }
 
@@ -924,21 +988,21 @@ fn apply_overlay_area(app: &tauri::AppHandle) {
         app.get_webview_window("overlay"),
         app.try_state::<Arc<DictationManager>>(),
     ) {
-        let (width, height) = manager
-            .overlay_area
-            .lock()
-            .map(|area| *area)
-            .unwrap_or((64.0, 24.0));
+        // While it is dragged the pill turns inside its window, so nothing may cut it off.
+        let (left, top, right, bottom) = if manager.overlay_dragging.load(Ordering::Acquire) {
+            (0.0, 0.0, dock::WINDOW.0, dock::WINDOW.1)
+        } else {
+            let size = manager
+                .overlay_area
+                .lock()
+                .map(|area| *area)
+                .unwrap_or((64.0, 24.0));
+            manager.overlay_dock().click_area(size)
+        };
         let scale = window.scale_factor().unwrap_or(1.0);
         let px = |value: f64| (value * scale).round() as i32;
         if let Ok(handle) = window.hwnd() {
-            windows::set_window_area(
-                handle.0 as isize,
-                px((PILL_WINDOW.0 - width) / 2.0 - PILL_ROOM),
-                px(PILL_WINDOW.1 - PILL_BOTTOM - height - PILL_ROOM),
-                px((PILL_WINDOW.0 + width) / 2.0 + PILL_ROOM),
-                px(PILL_WINDOW.1),
-            );
+            windows::set_window_area(handle.0 as isize, px(left), px(top), px(right), px(bottom));
         }
     }
     #[cfg(not(windows))]
@@ -956,10 +1020,106 @@ fn set_overlay_area(
         return Err("The pill size is not a number.".into());
     }
     *state.overlay_area.lock().map_err(|e| e.to_string())? = (
-        width.clamp(0.0, PILL_WINDOW.0),
-        height.clamp(0.0, PILL_WINDOW.1),
+        width.clamp(0.0, dock::WINDOW.0),
+        height.clamp(0.0, dock::WINDOW.1),
     );
     apply_overlay_area(&app);
+    Ok(())
+}
+
+/// Moves the pill with the pointer until the mouse button is released, then lets it glide to
+/// the closest edge or corner. Returns that place. The page draws the pill for its new place
+/// and then calls `settle_overlay`.
+#[tauri::command]
+async fn drag_overlay(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<String, String> {
+    let manager = state.inner().clone();
+    if manager.overlay_dragging.swap(true, Ordering::AcqRel) {
+        return Err("The pill is already moving.".into());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || follow_pointer(&app, &manager))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|result| result);
+    if result.is_err() {
+        state.overlay_dragging.store(false, Ordering::Release);
+    }
+    result.map(|dock| dock.name().to_string())
+}
+
+fn follow_pointer(app: &tauri::AppHandle, manager: &DictationManager) -> Result<Dock, String> {
+    const STEP: Duration = Duration::from_millis(8);
+    const GLIDE: f64 = 0.22;
+    let window = app
+        .get_webview_window("overlay")
+        .ok_or("The pill is not open.")?;
+    let handle = windows::window_handle(&window).ok_or("The pill is not open.")?;
+    apply_overlay_area(app);
+    let start = window.outer_position().map_err(|e| e.to_string())?;
+    let mut place = (f64::from(start.x), f64::from(start.y));
+    // The pill first glides under the pointer, wherever it was grabbed.
+    let mut offset: Option<(f64, f64)> = None;
+    let mut near = manager.overlay_dock();
+    while windows::primary_button_down() {
+        let (Some(pointer), Some(area)) = (windows::cursor_position(), windows::cursor_work_area())
+        else {
+            break;
+        };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let target = (
+            f64::from(pointer.0) - dock::WINDOW.0 / 2.0 * scale,
+            f64::from(pointer.1) - dock::WINDOW.1 / 2.0 * scale,
+        );
+        let gap = offset.get_or_insert((place.0 - target.0, place.1 - target.1));
+        *gap = (gap.0 * 0.82, gap.1 * 0.82);
+        place = (target.0 + gap.0, target.1 + gap.1);
+        windows::move_window(handle, place.0.round() as i32, place.1.round() as i32);
+        let closest = Dock::nearest(area, pointer);
+        if closest != near {
+            near = closest;
+            let _ = app.emit("overlay-near", near.name());
+        }
+        std::thread::sleep(STEP);
+    }
+    if let Some(area) = windows::cursor_work_area() {
+        let end = near.window_position(area, window.scale_factor().unwrap_or(1.0));
+        let begin = std::time::Instant::now();
+        loop {
+            let time = (begin.elapsed().as_secs_f64() / GLIDE).min(1.0);
+            let eased = 1.0 - (1.0 - time).powi(3);
+            windows::move_window(
+                handle,
+                (place.0 + (f64::from(end.0) - place.0) * eased).round() as i32,
+                (place.1 + (f64::from(end.1) - place.1) * eased).round() as i32,
+            );
+            if time >= 1.0 {
+                break;
+            }
+            std::thread::sleep(STEP);
+        }
+    }
+    let _guard = manager.settings_lock.lock().map_err(|e| e.to_string())?;
+    let mut settings = manager.storage.get_settings()?;
+    settings.overlay_dock = near.name().into();
+    manager.storage.save_settings(settings)?;
+    Ok(near)
+}
+
+/// The page draws the pill for the place it was dropped on. Only the pill takes clicks again.
+#[tauri::command]
+fn settle_overlay(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<(), String> {
+    state.overlay_dragging.store(false, Ordering::Release);
+    let dock = Dock::parse(&state.storage.get_settings()?.overlay_dock).unwrap_or_default();
+    state.set_overlay_dock(dock)?;
+    if let Some(area) = windows::cursor_work_area() {
+        place_overlay(&app, area, dock);
+    }
+    let _ = app.emit("settings-changed", ());
     Ok(())
 }
 
@@ -968,6 +1128,7 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
     let mut visible = None;
     loop {
         streaming::expire_warm_server();
+        inference::expire_warm_text();
         let phase = manager
             .snapshot
             .lock()
@@ -978,8 +1139,8 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
             Phase::Idle | Phase::Completed | Phase::Cancelled | Phase::Error
         );
         if let Some(area) = windows::cursor_work_area() {
-            if previous_area != Some(area) {
-                place_overlay(&app, area);
+            if previous_area != Some(area) && !manager.overlay_dragging.load(Ordering::Acquire) {
+                place_overlay(&app, area, manager.overlay_dock());
                 previous_area = Some(area);
             }
         }
@@ -1023,9 +1184,11 @@ async fn translate_dictation_here(
     // Keep the app in front as the insertion target, while starting the translation task directly.
     let target = windows::foreground_window();
     let manager = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || manager.handle(&app, windows::Action::Translate(target)))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        manager.handle(&app, windows::Action::Translate(target))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1090,16 +1253,65 @@ fn delete_snippet(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Re
 }
 
 #[tauri::command]
-fn get_scratchpad(state: tauri::State<'_, Arc<DictationManager>>) -> Result<String, String> {
-    state.storage.get_scratchpad()
+fn list_notes(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    query: String,
+) -> Result<Vec<storage::Note>, String> {
+    state.storage.list_notes(&query)
 }
 
 #[tauri::command]
-fn save_scratchpad(
+fn get_note(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Result<String, String> {
+    state.storage.get_note(id)
+}
+
+#[tauri::command]
+fn save_note(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<DictationManager>>,
+    id: Option<i64>,
     content: String,
+) -> Result<i64, String> {
+    let id = state.storage.save_note(id, &content)?;
+    scratchpad::changed(&window, None);
+    Ok(id)
+}
+
+#[tauri::command]
+fn pin_note(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+    pinned: bool,
 ) -> Result<(), String> {
-    state.storage.save_scratchpad(&content)
+    state.storage.pin_note(id, pinned)?;
+    scratchpad::changed(&window, None);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_note(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+) -> Result<(), String> {
+    state.storage.delete_note(id)?;
+    scratchpad::changed(&window, Some(id));
+    Ok(())
+}
+
+#[tauri::command]
+async fn rewrite_text(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    text: String,
+    language: Option<String>,
+) -> Result<String, String> {
+    workflow::rewrite_text(state, text, language).await
+}
+
+#[tauri::command]
+fn cancel_rewrite() {
+    workflow::cancel_rewrite();
 }
 
 fn create_window(
@@ -1128,30 +1340,29 @@ fn create_window(
 
 #[tauri::command]
 async fn open_scratchpad(app: tauri::AppHandle) -> Result<(), String> {
-    // WebView2 creation must run outside the Windows event handler. Serialize double clicks.
-    tauri::async_runtime::spawn_blocking(move || {
-        static OPEN: Mutex<()> = Mutex::new(());
-        let _guard = OPEN.lock().map_err(|e| e.to_string())?;
-        let window = match app.get_webview_window("scratchpad") {
-            Some(window) => window,
-            None => {
-                let config = app
-                    .config()
-                    .app
-                    .windows
-                    .iter()
-                    .find(|config| config.label == "scratchpad")
-                    .ok_or("The scratchpad window is unavailable.")?;
-                create_window(&app, config).map_err(|e| e.to_string())?
-            }
-        };
-        let _ = window.unminimize();
-        windows::set_webview_suspended(&window, false);
-        window.show().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    // WebView2 creation must run outside the Windows event handler.
+    tauri::async_runtime::spawn_blocking(move || scratchpad::open_first(&app))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// One more Scratchpad window, with a note or a blank sheet.
+#[tauri::command]
+async fn open_note_window(window: tauri::WebviewWindow, note: Option<i64>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || scratchpad::open_another(&window, note))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// The note this window was opened for.
+#[tauri::command]
+fn window_note(window: tauri::WebviewWindow) -> Option<i64> {
+    scratchpad::claimed(window.label())
+}
+
+#[tauri::command]
+async fn claim_note(window: tauri::WebviewWindow, id: Option<i64>, focus: bool) -> bool {
+    scratchpad::claim(&window, id, focus)
 }
 
 fn recordings_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -1196,11 +1407,11 @@ async fn reprocess_history(
         let entries = manager.storage.list_dictionary()?;
         streaming::release_warm_server();
         let cancelled = AtomicBool::new(false);
-        let result = LlamaServer::start(&settings, &cancelled)?.refine_long(
-            &record.raw_transcript,
-            &cancelled,
-            |chunk| prompt::build_prompt(chunk, &entries),
-        )?;
+        let mut model = LlamaServer::acquire(&settings, &cancelled)?;
+        let result = model.refine_long(&record.raw_transcript, &cancelled, |chunk| {
+            prompt::build_prompt(chunk, &entries, &record.language)
+        })?;
+        model.release(settings.warm_minutes);
         manager.storage.update_history(id, &result, "refined")?;
         let _ = app.emit("history-changed", ());
         Ok(())
@@ -1242,30 +1453,38 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Focused(true))
-                && (window.label() == "main" || window.label() == "scratchpad")
+                && (window.label() == "main" || scratchpad::is_scratchpad(window.label()))
             {
                 if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
                     windows::set_webview_suspended(&webview, false);
                 }
             } else if matches!(event, tauri::WindowEvent::Focused(false))
-                && (window.label() == "main" || window.label() == "scratchpad")
+                && (window.label() == "main" || scratchpad::is_scratchpad(window.label()))
                 && window.is_minimized().unwrap_or(false)
             {
                 windows::set_window_webview_suspended(window, true);
             }
             if matches!(event, tauri::WindowEvent::Resized(_))
-                && (window.label() == "main" || window.label() == "scratchpad")
+                && (window.label() == "main" || scratchpad::is_scratchpad(window.label()))
                 && window.is_minimized().unwrap_or(false)
             {
                 windows::set_window_webview_suspended(window, true);
             }
-            // The scratchpad keeps its contents: closing only hides it until it is reopened.
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                scratchpad::forget(window.label());
+            }
+            // The first Scratchpad keeps its contents: closing only hides it until it is reopened.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "scratchpad" || (cfg!(windows) && window.label() == "main") {
+                if scratchpad::is_first(window.label())
+                    || (cfg!(windows) && window.label() == "main")
+                {
                     // Riplet stays available from the tray so the global shortcut keeps working.
                     api.prevent_close();
                     let _ = window.hide();
                     windows::set_window_webview_suspended(window, true);
+                } else if scratchpad::is_scratchpad(window.label()) {
+                    // It may be minimized and asleep, but it has to save before it ends.
+                    windows::set_window_webview_suspended(window, false);
                 }
             }
         })
@@ -1296,6 +1515,7 @@ pub fn run() {
                 snapshot: Mutex::new(Snapshot::default()),
                 capture: Mutex::new(None),
                 speech: Mutex::new(None),
+                text: Mutex::new(None),
                 session_settings: Mutex::new(None),
                 target: Mutex::new(0),
                 cancelled: Arc::new(AtomicBool::new(false)),
@@ -1304,6 +1524,8 @@ pub fn run() {
                 download_in_progress: Mutex::new(false),
                 overlay_over_fullscreen: AtomicBool::new(settings.overlay_over_fullscreen),
                 overlay_area: Mutex::new((64.0, 24.0)),
+                overlay_dock: Mutex::new(Dock::parse(&settings.overlay_dock).unwrap_or_default()),
+                overlay_dragging: AtomicBool::new(false),
             });
             app.manage(manager.clone());
             // The windows ask for data as soon as they load, so they open only now.
@@ -1378,6 +1600,8 @@ pub fn run() {
             retranscribe,
             cancel_dictation,
             set_overlay_area,
+            drag_overlay,
+            settle_overlay,
             list_recoverable_recordings,
             retry_recording,
             copy_text,
@@ -1396,9 +1620,17 @@ pub fn run() {
             edit_history,
             get_history_audio,
             list_models,
-            get_scratchpad,
-            save_scratchpad,
+            list_notes,
+            get_note,
+            save_note,
+            pin_note,
+            delete_note,
+            rewrite_text,
+            cancel_rewrite,
             open_scratchpad,
+            open_note_window,
+            window_note,
+            claim_note,
             reprocess_history,
             list_dictionary,
             upsert_dictionary,
@@ -1417,7 +1649,7 @@ pub fn run() {
                         capture.take();
                     }
                 }
-                streaming::release_warm_server();
+                release_engines();
             }
         });
 }
@@ -1458,6 +1690,7 @@ mod local_model_tests {
         let stop = Arc::new(AtomicBool::new(false));
         let path = std::path::PathBuf::from(std::env::var_os("RIPLET_TEST_AUDIO").unwrap());
         let (samples, rate) = audio::decode_file(&path, &stop).unwrap();
+        let preload = workflow::preload_text(&settings, &workflow::Task::Dictate, "");
         let start = std::time::Instant::now();
         let realtime = std::env::var_os("RIPLET_TEST_LIVE").is_some();
         let feed =
@@ -1490,9 +1723,13 @@ mod local_model_tests {
         println!("After stop ASR {:?}", stopped.elapsed());
         println!("Speech {:?} {:?}", start.elapsed(), raw);
         let start = std::time::Instant::now();
-        let cleaned = LlamaServer::start(&settings, &stop)
+        let cleaned = preload
+            .map_or_else(
+                || LlamaServer::acquire(&settings, &stop),
+                |preload| preload.take(&stop),
+            )
             .unwrap()
-            .refine(&prompt::build_prompt(&raw, &[]), &stop)
+            .refine(&prompt::build_prompt(&raw, &[], &settings.language), &stop)
             .unwrap();
         println!("Text {:?} {:?}", start.elapsed(), cleaned);
         println!("After stop overall {:?}", stopped.elapsed());

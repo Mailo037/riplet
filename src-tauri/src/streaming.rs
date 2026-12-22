@@ -158,6 +158,27 @@ impl Transcript {
     }
 }
 
+/// Losing the engine is not the end of a recording: every sample is still in the feed.
+#[derive(Debug)]
+enum Failure {
+    Lost(&'static str),
+    Fatal(String),
+}
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self::Fatal(message)
+    }
+}
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        Self::Fatal(message.to_owned())
+    }
+}
+
+type Socket = tungstenite::WebSocket<TcpStream>;
+
+const RESTARTS: u32 = 2;
+
 fn run(
     settings: Settings,
     feed: AudioFeed,
@@ -165,11 +186,93 @@ fn run(
     cancelled: &AtomicBool,
     mut partial: impl FnMut(String),
 ) -> Result<String, String> {
+    if crate::languages::needs_whisper(&settings.language) {
+        return crate::whisper::dictate(&settings.language, &feed, stop, cancelled);
+    }
     let model = settings
         .speech_model_path
         .as_deref()
         .ok_or("Set up the speech model in Settings first.")?;
-    let mut lease = acquire_server(&settings, model, cancelled)?;
+    let (text, mut lease) = transcribe(
+        || open_session(&settings, model, cancelled),
+        &settings,
+        &feed,
+        stop,
+        cancelled,
+        |text| partial(text),
+    )?;
+    // Only an engine that finished its work is worth keeping.
+    lease.warm_minutes = settings.warm_minutes;
+    Ok(text)
+}
+
+/// Sends the recording from its start again when the engine dies, stalls or hangs up.
+/// The microphone keeps running meanwhile, so nothing that was said is lost.
+fn transcribe<L>(
+    mut open: impl FnMut() -> Result<(Socket, L), Failure>,
+    settings: &Settings,
+    feed: &AudioFeed,
+    stop: &AtomicBool,
+    cancelled: &AtomicBool,
+    mut partial: impl FnMut(String),
+) -> Result<(String, L), String> {
+    let mut restarts = 0;
+    // Words on screen stay until the repeated recording has caught up with them.
+    let mut shown = 0;
+    loop {
+        let mut cursor = 0;
+        let mut connected = None;
+        let result = open().and_then(|(mut socket, lease)| {
+            connected = Some(Instant::now());
+            let mut length = 0;
+            let result = stream(
+                &mut socket,
+                settings,
+                feed,
+                stop,
+                cancelled,
+                &mut cursor,
+                |text| {
+                    length = text.len();
+                    if length >= shown {
+                        shown = 0;
+                        partial(text);
+                    }
+                },
+            );
+            shown = shown.max(length);
+            result.map(|text| (text, lease))
+        });
+        let reason = match result {
+            Ok(done) => return Ok(done),
+            Err(Failure::Fatal(message)) => return Err(message),
+            Err(Failure::Lost(reason)) => reason,
+        };
+        if connected.is_some_and(|since| since.elapsed() >= Duration::from_secs(60)) {
+            restarts = 0;
+        }
+        if restarts == RESTARTS {
+            return Err("Riplet lost the speech engine. Try again.".into());
+        }
+        restarts += 1;
+        eprintln!("Restarting live transcription: {reason}");
+        // A long pause also ends the connection. Reconnect once there is something to say.
+        while cursor > 0
+            && !stop.load(Ordering::Acquire)
+            && !cancelled.load(Ordering::Acquire)
+            && feed.read(&mut cursor.clone())?.is_empty()
+        {
+            thread::sleep(Duration::from_millis(40));
+        }
+    }
+}
+
+fn open_session(
+    settings: &Settings,
+    model: &str,
+    cancelled: &AtomicBool,
+) -> Result<(Socket, ServerLease), Failure> {
+    let mut lease = acquire_server(settings, model, cancelled)?;
     let server = lease
         .server
         .as_mut()
@@ -202,7 +305,19 @@ fn run(
         }
         thread::sleep(Duration::from_millis(100));
     }
-    let mut socket = connect_socket(port, &key)?;
+    let socket = connect_socket(port, &key)?;
+    Ok((socket, lease))
+}
+
+fn stream(
+    socket: &mut Socket,
+    settings: &Settings,
+    feed: &AudioFeed,
+    stop: &AtomicBool,
+    cancelled: &AtomicBool,
+    cursor: &mut usize,
+    mut partial: impl FnMut(String),
+) -> Result<String, Failure> {
     socket
         .get_mut()
         .set_read_timeout(Some(Duration::from_millis(40)))
@@ -217,8 +332,7 @@ fn run(
             .to_string()
             .into(),
         ))
-        .map_err(|_| "Could not configure live transcription.".to_owned())?;
-    let mut cursor = 0;
+        .map_err(|_| Failure::Lost("could not configure the session"))?;
     let mut committed = false;
     let mut finish_deadline = None;
     let mut transcript = Transcript::default();
@@ -230,11 +344,11 @@ fn run(
             // Once stop is observed, all captured samples are in the feed. A stop
             // racing an earlier empty read must not drop the last microphone frames.
             let stopped = stop.load(Ordering::Acquire);
-            let audio = feed.read(&mut cursor)?;
+            let audio = feed.read(cursor)?;
             if !audio.is_empty() {
                 socket
                     .send(Message::Binary(audio.into()))
-                    .map_err(|_| "Live transcription stopped receiving audio.".to_owned())?;
+                    .map_err(|_| Failure::Lost("the engine stopped taking audio"))?;
             } else if stopped {
                 socket
                     .send(Message::Text(
@@ -242,7 +356,7 @@ fn run(
                             .to_string()
                             .into(),
                     ))
-                    .map_err(|_| "Could not finish live transcription.".to_owned())?;
+                    .map_err(|_| Failure::Lost("the engine did not take the end"))?;
                 committed = true;
                 finish_deadline = Some(Instant::now() + Duration::from_secs(90));
             }
@@ -255,20 +369,17 @@ fn run(
                 partial(transcript.text());
                 if done {
                     let _ = socket.close(None);
-                    lease.warm_minutes = settings.warm_minutes;
                     return Ok(transcript.text());
                 }
             }
-            Ok(Message::Close(_)) => {
-                return Err("Live transcription closed before the recording was finalized.".into())
-            }
+            Ok(Message::Close(_)) => return Err(Failure::Lost("the engine closed the connection")),
             Ok(_) => {}
             Err(tungstenite::Error::Io(error))
                 if matches!(
                     error.kind(),
                     std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
                 ) => {}
-            Err(_) => return Err("The connection to the local speech engine stopped.".into()),
+            Err(_) => return Err(Failure::Lost("the connection broke")),
         }
         if finish_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err("The speech engine took too long to finish transcription.".into());
@@ -377,11 +488,12 @@ fn acquire_server(
     })
 }
 
-fn connect_socket(port: u16, key: &str) -> Result<tungstenite::WebSocket<TcpStream>, String> {
+fn connect_socket(port: u16, key: &str) -> Result<Socket, Failure> {
     // The v0.1.0 Windows release exposes /v1/realtime; newer versions use the
     // explicit ASR endpoint. Only fall back when the route itself is absent.
     for path in ["/v1/audio/transcriptions/realtime", "/v1/realtime"] {
-        let connection = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+        let connection = TcpStream::connect(("127.0.0.1", port))
+            .map_err(|_| Failure::Lost("the engine is not reachable"))?;
         connection
             .set_read_timeout(Some(Duration::from_secs(5)))
             .map_err(|e| e.to_string())?;
@@ -399,7 +511,7 @@ fn connect_socket(port: u16, key: &str) -> Result<tungstenite::WebSocket<TcpStre
             {
                 continue
             }
-            Err(_) => return Err("Could not connect to the local streaming speech engine.".into()),
+            Err(_) => return Err(Failure::Lost("the engine did not answer")),
         }
     }
     Err("This speech engine has no live transcription endpoint. Update NeMo-Speech.cpp.".into())
@@ -472,5 +584,84 @@ mod tests {
         let event = socket.read().unwrap();
         assert!(event.into_text().unwrap().contains("session.created"));
         server.join().unwrap();
+    }
+
+    /// Plays the speech engine. Returns the audio it got, or hangs up after `limit` bytes.
+    fn fake_engine(connection: TcpStream, limit: usize) -> Vec<u8> {
+        let mut socket = tungstenite::accept(connection).unwrap();
+        let mut audio = Vec::new();
+        loop {
+            match socket.read().unwrap() {
+                Message::Binary(bytes) => audio.extend_from_slice(&bytes),
+                Message::Text(text) if text.contains("commit") => break,
+                _ => {}
+            }
+            if audio.len() >= limit {
+                return audio;
+            }
+        }
+        for event in [
+            json!({"type":"conversation.item.input_audio_transcription.completed","transcript":"All of it."}),
+            json!({"type":"input_audio_buffer.committed"}),
+        ] {
+            socket
+                .send(Message::Text(event.to_string().into()))
+                .unwrap();
+        }
+        audio
+    }
+
+    #[test]
+    fn a_lost_engine_gets_the_whole_recording_again() {
+        let samples: Vec<i16> = (0..32_000).map(|n| (n % 3000) as i16).collect();
+        let expected: Vec<u8> = samples.iter().flat_map(|n| n.to_le_bytes()).collect();
+        let feed = AudioFeed::for_test(samples, 16_000);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let engine = thread::spawn(move || {
+            let first = fake_engine(listener.accept().unwrap().0, 20_000);
+            let second = fake_engine(listener.accept().unwrap().0, usize::MAX);
+            (first.len(), second)
+        });
+        let (stop, cancelled) = (AtomicBool::new(true), AtomicBool::new(false));
+        let (text, opened) = {
+            let mut opened = 0;
+            transcribe(
+                || {
+                    opened += 1;
+                    Ok((connect_socket(port, "test-key")?, opened))
+                },
+                &Settings::default(),
+                &feed,
+                &stop,
+                &cancelled,
+                |_| {},
+            )
+            .unwrap()
+        };
+        assert_eq!((text.as_str(), opened), ("All of it.", 2));
+        let (first, second) = engine.join().unwrap();
+        assert!(first < expected.len());
+        assert_eq!(second, expected);
+    }
+
+    #[test]
+    fn restarting_ends_after_a_few_attempts() {
+        let feed = AudioFeed::for_test(vec![0; 1600], 16_000);
+        let (stop, cancelled) = (AtomicBool::new(true), AtomicBool::new(false));
+        let mut opened = 0;
+        let result = transcribe::<()>(
+            || {
+                opened += 1;
+                Err(Failure::Lost("test"))
+            },
+            &Settings::default(),
+            &feed,
+            &stop,
+            &cancelled,
+            |_| {},
+        );
+        assert!(result.is_err());
+        assert_eq!(opened, RESTARTS + 1);
     }
 }
