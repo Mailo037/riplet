@@ -25,8 +25,10 @@ tungstenite = "0.28"
 sha2 = "0.10"
 tar = "0.4"
 flate2 = "1"
-arboard = "3"
 tauri-plugin-updater = "2"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+arboard = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_UI_Accessibility", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Media_Audio"] }

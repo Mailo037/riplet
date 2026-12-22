@@ -30,7 +30,7 @@ jobs:
       - name: Install the real engines
         run: |
           export HOME="$RUNNER_TEMP/home" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"
-          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib real_engines -- --ignored --nocapture
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib the_real_engines -- --ignored --nocapture
           cd "$HOME/Library/Application Support/app.riplet.desktop/runtimes"
           */bin/nemo-speech --json doctor
           llama-*/llama-server --list-devices
