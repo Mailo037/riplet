@@ -107,6 +107,7 @@ mod tests {
             include_str!("streaming.rs"),
             include_str!("whisper.rs"),
             include_str!("platform/keys.rs"),
+            include_str!("platform/android/mod.rs"),
             include_str!("platform/macos/clipboard.rs"),
             include_str!("platform/macos/desktop.rs"),
             include_str!("platform/macos/insert.rs"),

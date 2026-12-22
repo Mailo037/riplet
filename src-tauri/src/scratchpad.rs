@@ -98,6 +98,7 @@ pub fn changed(window: &tauri::WebviewWindow, deleted: Option<i64>) {
 }
 
 fn show(window: &tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(desktop)]
     let _ = window.unminimize();
     platform::set_webview_suspended(window, false);
     window.show().map_err(|e| e.to_string())?;

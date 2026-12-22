@@ -1,7 +1,7 @@
-//! What works the same on every system except macOS.
+//! What works the same on every system except macOS and Android.
 use super::{Permission, Permissions};
 
-/// Only a Mac asks before an app may type or listen.
+/// Only Macs and phones ask before an app may type or listen.
 pub fn permissions() -> Permissions {
     Permissions {
         typing: Permission::Granted,

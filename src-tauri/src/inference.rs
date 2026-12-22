@@ -244,7 +244,7 @@ pub fn release_warm_text() {
     }
 }
 
-/// Called by the desktop watcher even when no further recordings start.
+/// Called regularly, even when no further recordings start.
 pub fn expire_warm_text() {
     if let Ok(mut slot) = WARM_TEXT.lock() {
         if slot

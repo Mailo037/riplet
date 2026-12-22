@@ -1,10 +1,15 @@
 // The system Riplet runs on. The web view names it, so the first text on screen is already right.
-export type Platform = 'windows' | 'macos' | 'linux';
+export type Platform = 'windows' | 'macos' | 'linux' | 'android';
 
 const agent = navigator.userAgent;
-export const platform: Platform = /Windows/.test(agent) ? 'windows' : /Mac OS X/.test(agent) ? 'macos' : /Linux|X11/.test(agent) ? 'linux' : 'windows';
+// Android also calls itself Linux.
+export const platform: Platform = /Android/.test(agent) ? 'android' : /Windows/.test(agent) ? 'windows' : /Mac OS X/.test(agent) ? 'macos' : /Linux|X11/.test(agent) ? 'linux' : 'windows';
 export const onWindows = platform === 'windows';
 export const isMac = platform === 'macos';
+// One window, no shortcuts and no pill. Riplet types as a keyboard instead, see `Keyboard.tsx`.
+export const onPhone = platform === 'android';
+// These ask the person before Riplet may type into other apps.
+export const asksToType = isMac || onPhone;
 
 // Riplet stores shortcuts the way Windows writes them. Everything visible goes through here.
 const macKeys: Record<string, [sign: string, name: string]> = {

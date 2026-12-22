@@ -1,7 +1,8 @@
 mod audio;
+#[cfg_attr(mobile, allow(dead_code))]
 mod dock;
 mod downloader;
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, mobile), allow(dead_code))]
 mod engines;
 mod inference;
 mod languages;
@@ -13,11 +14,14 @@ mod prompt;
 mod remote;
 mod retention;
 mod runtime;
+#[cfg_attr(mobile, allow(dead_code))]
 mod scratchpad;
 mod secrets;
+mod shell;
 mod storage;
 mod streaming;
 mod whisper;
+#[cfg_attr(mobile, allow(dead_code))]
 mod words;
 mod workflow;
 
@@ -26,6 +30,7 @@ use dock::Dock;
 use inference::{LlamaServer, NemoSpeech, SpeechEngine, TextEngine};
 use phase::Phase;
 use serde::Serialize;
+use shell::Shell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -69,6 +74,7 @@ fn release_engines() {
     inference::release_warm_text();
 }
 
+#[cfg_attr(mobile, allow(dead_code))]
 struct DictationManager {
     controls: Mutex<()>,
     settings_lock: Mutex<()>,
@@ -91,7 +97,49 @@ struct DictationManager {
     overlay_dock: Mutex<Dock>,
     overlay_dragging: AtomicBool,
 }
+/// Set by the first caller. On a phone the keyboard can be there before the app.
+static SHARED: Mutex<Option<Arc<DictationManager>>> = Mutex::new(None);
+
 impl DictationManager {
+    /// The one dictation of this program, with its history and settings.
+    fn shared(data: &std::path::Path) -> Result<Arc<Self>, String> {
+        let mut shared = SHARED.lock().map_err(|e| e.to_string())?;
+        if let Some(manager) = shared.as_ref() {
+            return Ok(manager.clone());
+        }
+        let manager = Arc::new(Self::open(data)?);
+        let engines = manager.clone();
+        std::thread::spawn(move || watch_engines(&engines));
+        *shared = Some(manager.clone());
+        Ok(manager)
+    }
+    fn open(data: &std::path::Path) -> Result<Self, String> {
+        let storage = Storage::open(&data.join("riplet.sqlite"))?;
+        storage.end_draft(true)?;
+        #[cfg(debug_assertions)]
+        storage.seed_demo_data()?;
+        let settings = storage.get_settings()?;
+        Ok(Self {
+            controls: Mutex::new(()),
+            settings_lock: Mutex::new(()),
+            generation: AtomicU64::new(0),
+            storage,
+            snapshot: Mutex::new(Snapshot::default()),
+            capture: Mutex::new(None),
+            speech: Mutex::new(None),
+            text: Mutex::new(None),
+            session_settings: Mutex::new(None),
+            target: Mutex::new(0),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            worker_running: AtomicBool::new(false),
+            download_cancelled: Arc::new(AtomicBool::new(false)),
+            download_in_progress: Mutex::new(false),
+            overlay_over_fullscreen: AtomicBool::new(settings.overlay_over_fullscreen),
+            overlay_area: Mutex::new((64.0, 24.0)),
+            overlay_dock: Mutex::new(Dock::parse(&settings.overlay_dock).unwrap_or_default()),
+            overlay_dragging: AtomicBool::new(false),
+        })
+    }
     fn overlay_dock(&self) -> Dock {
         self.overlay_dock
             .lock()
@@ -102,7 +150,7 @@ impl DictationManager {
         *self.overlay_dock.lock().map_err(|e| e.to_string())? = dock;
         Ok(())
     }
-    fn publish(&self, app: &tauri::AppHandle) {
+    fn publish(&self, app: &impl Shell) {
         if let Ok(snapshot) = self.snapshot.lock().map(|s| s.clone()) {
             platform::set_recording(matches!(snapshot.phase, Phase::Starting | Phase::Recording));
             let status = match snapshot.phase {
@@ -117,11 +165,11 @@ impl DictationManager {
                 Phase::Cancelled => "Cancelled",
                 Phase::Error => "Error",
             };
-            platform::tray_status(app, status);
-            let _ = app.emit("dictation-state", &snapshot);
+            app.show_status(status);
+            app.send("dictation-state", snapshot);
         }
     }
-    fn transition(&self, app: &tauri::AppHandle, next: Phase) -> Result<(), String> {
+    fn transition(&self, app: &impl Shell, next: Phase) -> Result<(), String> {
         self.snapshot
             .lock()
             .map_err(|e| e.to_string())?
@@ -130,7 +178,7 @@ impl DictationManager {
         self.publish(app);
         Ok(())
     }
-    fn fail(&self, app: &tauri::AppHandle, message: String) {
+    fn fail(&self, app: &impl Shell, message: String) {
         eprintln!("Riplet dictation: {message}");
         if let Ok(mut text) = self.text.lock() {
             text.take();
@@ -150,15 +198,9 @@ impl DictationManager {
         }
         self.publish(app);
     }
-    fn overlay(&self, app: &tauri::AppHandle) {
-        if let Some(window) = app.get_webview_window("overlay") {
-            platform::set_webview_suspended(&window, false);
-            let _ = window.show();
-        }
-    }
     fn start(
         self: &Arc<Self>,
-        app: &tauri::AppHandle,
+        app: &impl Shell,
         target: isize,
         settings: Settings,
     ) -> Result<(), String> {
@@ -183,7 +225,7 @@ impl DictationManager {
         }
         self.cancelled.store(false, Ordering::Release);
         *self.target.lock().map_err(|e| e.to_string())? = target;
-        self.overlay(app);
+        app.show_bar();
         self.publish(app);
         *self.session_settings.lock().map_err(|e| e.to_string())? = Some(settings.clone());
         let capture =
@@ -301,14 +343,14 @@ impl DictationManager {
                     break;
                 }
                 // Meter ticks must not resend a growing transcript to every window.
-                let _ = app.emit("microphone-level", level);
+                app.send("microphone-level", level);
             } else {
                 break;
             }
         });
         Ok(())
     }
-    fn stop(self: &Arc<Self>, app: &tauri::AppHandle) -> Result<(), String> {
+    fn stop(self: &Arc<Self>, app: &impl Shell) -> Result<(), String> {
         self.snapshot.lock().map_err(|e| e.to_string())?.paused = false;
         self.transition(app, Phase::FinalizingAsr)?;
         let capture = self
@@ -333,7 +375,7 @@ impl DictationManager {
     }
     fn stop_if_generation(
         self: &Arc<Self>,
-        app: &tauri::AppHandle,
+        app: &impl Shell,
         generation: u64,
     ) -> Result<(), String> {
         let _controls = self.controls.lock().map_err(|e| e.to_string())?;
@@ -344,7 +386,7 @@ impl DictationManager {
         }
         Ok(())
     }
-    fn process_capture(&self, app: &tauri::AppHandle, capture: Capture) -> Result<(), String> {
+    fn process_capture(&self, app: &impl Shell, capture: Capture) -> Result<(), String> {
         let speech = self
             .speech
             .lock()
@@ -372,11 +414,7 @@ impl DictationManager {
                     && !self.cancelled.load(Ordering::Acquire)
                     && self.snapshot.lock().map_err(|e| e.to_string())?.mode == "dictate"
                 {
-                    let directory = app
-                        .path()
-                        .app_local_data_dir()
-                        .map_err(|e| e.to_string())?
-                        .join("failed-recordings");
+                    let directory = app.data_directory()?.join("failed-recordings");
                     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
                     let destination = directory.join(format!("{}.wav", uuid::Uuid::new_v4()));
                     let audio =
@@ -404,7 +442,7 @@ impl DictationManager {
         };
         self.process_text(app, transcript, settings, Some((samples, rate)))
     }
-    fn cancel(&self, app: &tauri::AppHandle) -> Result<(), String> {
+    fn cancel(&self, app: &impl Shell) -> Result<(), String> {
         let _controls = self.controls.lock().map_err(|e| e.to_string())?;
         let mut state = self.snapshot.lock().map_err(|e| e.to_string())?;
         if state.phase == Phase::Inserting {
@@ -427,7 +465,7 @@ impl DictationManager {
         self.storage.end_draft(false)?;
         Ok(())
     }
-    fn toggle(self: &Arc<Self>, app: &tauri::AppHandle, target: isize) -> Result<(), String> {
+    fn toggle(self: &Arc<Self>, app: &impl Shell, target: isize) -> Result<(), String> {
         self.handle(app, platform::Action::Toggle(target))
     }
 }
@@ -538,7 +576,8 @@ async fn install_local_runtimes(
             release_engines();
             platform::install_engines(cpu_only.unwrap_or(false), cancelled).map_err(|error| {
                 eprintln!("Engine setup: {error}");
-                if error == "Cancelled" {
+                // On a phone there is no download that could fail.
+                if error == "Cancelled" || cfg!(mobile) {
                     error
                 } else {
                     "Engine setup failed. Check your connection or try CPU only.".into()
@@ -827,6 +866,7 @@ fn save_settings(
     let dock = Dock::parse(&settings.overlay_dock).unwrap_or_default();
     if dock != state.overlay_dock() {
         state.set_overlay_dock(dock)?;
+        #[cfg(desktop)]
         if let Some(area) = platform::cursor_work_area() {
             place_overlay(&app, area, dock);
         }
@@ -945,8 +985,12 @@ fn list_models(
         .app_local_data_dir()
         .map_err(|e| e.to_string())?;
     let directory = data.join("models");
+    let whisper = platform::WHISPER.is_some();
     Ok(model_config::CATALOG
         .iter()
+        .filter(|model| {
+            whisper || model_config::speech_engine(model.file) != model_config::SpeechKind::Whisper
+        })
         .map(|model| {
             let path = directory.join(model.file);
             let configured = match model.kind {
@@ -982,6 +1026,7 @@ fn list_models(
 }
 
 /// Keep the pill on the pointer's display independently of the insertion target.
+#[cfg(desktop)]
 fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32), dock: Dock) {
     let Some(window) = app.get_webview_window("overlay") else {
         return;
@@ -1007,6 +1052,7 @@ fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32), dock: Dock)
 }
 
 /// Only the pill itself takes clicks. Everything around it belongs to the app behind.
+#[cfg(desktop)]
 fn apply_overlay_area(app: &tauri::AppHandle) {
     if let (Some(window), Some(manager)) = (
         app.get_webview_window("overlay"),
@@ -1029,6 +1075,7 @@ fn apply_overlay_area(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn set_overlay_area(
     app: tauri::AppHandle,
@@ -1050,6 +1097,7 @@ fn set_overlay_area(
 /// Moves the pill with the pointer until the mouse button is released, then lets it glide to
 /// the closest edge or corner. Returns that place. The page draws the pill for its new place
 /// and then calls `settle_overlay`.
+#[cfg(desktop)]
 #[tauri::command]
 async fn drag_overlay(
     app: tauri::AppHandle,
@@ -1069,6 +1117,7 @@ async fn drag_overlay(
     result.map(|dock| dock.name().to_string())
 }
 
+#[cfg(desktop)]
 fn follow_pointer(app: &tauri::AppHandle, manager: &DictationManager) -> Result<Dock, String> {
     const STEP: Duration = Duration::from_millis(8);
     const GLIDE: f64 = 0.22;
@@ -1128,6 +1177,7 @@ fn follow_pointer(app: &tauri::AppHandle, manager: &DictationManager) -> Result<
 }
 
 /// The page draws the pill for the place it was dropped on. Only the pill takes clicks again.
+#[cfg(desktop)]
 #[tauri::command]
 fn settle_overlay(
     app: tauri::AppHandle,
@@ -1143,12 +1193,11 @@ fn settle_overlay(
     Ok(())
 }
 
+#[cfg(desktop)]
 fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
     let mut previous_area = None;
     let mut visible = None;
     loop {
-        streaming::expire_warm_server();
-        inference::expire_warm_text();
         let phase = manager
             .snapshot
             .lock()
@@ -1183,9 +1232,12 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
     }
 }
 
-/// For **Keep models loaded → Always**: the engines wait for the first dictation, not the other way round.
-fn keep_engines_ready(manager: &DictationManager) {
+/// Ends engines that nobody used for a while. For **Keep models loaded → Always** the engines wait
+/// for the first dictation, not the other way round.
+fn watch_engines(manager: &DictationManager) {
     loop {
+        streaming::expire_warm_server();
+        inference::expire_warm_text();
         let idle = manager.snapshot.lock().is_ok_and(|snapshot| {
             matches!(
                 snapshot.phase,
@@ -1241,7 +1293,7 @@ async fn pause_dictation(
     state: tauri::State<'_, Arc<DictationManager>>,
 ) -> Result<(), String> {
     let manager = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || workflow::pause_dictation(app, &manager))
+    tauri::async_runtime::spawn_blocking(move || workflow::pause_dictation(&app, &manager))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1399,16 +1451,12 @@ async fn claim_note(window: tauri::WebviewWindow, id: Option<i64>, focus: bool) 
     scratchpad::claim(&window, id, focus)
 }
 
-fn recordings_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings"))
+fn recordings_dir(app: &impl Shell) -> Result<std::path::PathBuf, String> {
+    Ok(app.data_directory()?.join("recordings"))
 }
 
 /// Only names this app generated (`<uuid>.wav`) resolve, so a stored value cannot escape the folder.
-fn recording_path(app: &tauri::AppHandle, name: &str) -> Result<std::path::PathBuf, String> {
+fn recording_path(app: &impl Shell, name: &str) -> Result<std::path::PathBuf, String> {
     if !name
         .strip_suffix(".wav")
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
@@ -1418,7 +1466,7 @@ fn recording_path(app: &tauri::AppHandle, name: &str) -> Result<std::path::PathB
     Ok(recordings_dir(app)?.join(name))
 }
 
-fn keep_recording(app: &tauri::AppHandle, samples: &[i16], rate: u32) -> Result<String, String> {
+fn keep_recording(app: &impl Shell, samples: &[i16], rate: u32) -> Result<String, String> {
     let directory = recordings_dir(app)?;
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let name = format!("{}.wav", uuid::Uuid::new_v4());
@@ -1481,9 +1529,18 @@ fn delete_dictionary(
     Ok(())
 }
 
+/// The settings of the app and its pages. Building this in more than once would double its size.
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     platform::prepare_app();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // A phone has one window, and Android updates apps itself.
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(platform::single_instance())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
@@ -1520,16 +1577,14 @@ pub fn run() {
                     platform::set_window_webview_suspended(window, false);
                 }
             }
-        })
+        });
+    builder
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
-            let storage =
-                Storage::open(&data.join("riplet.sqlite")).map_err(std::io::Error::other)?;
-            storage.end_draft(true).map_err(std::io::Error::other)?;
-            #[cfg(debug_assertions)]
-            storage.seed_demo_data().map_err(std::io::Error::other)?;
+            let manager = DictationManager::shared(&data).map_err(std::io::Error::other)?;
+            let storage = &manager.storage;
             let settings = storage.get_settings().map_err(std::io::Error::other)?;
-            if let Err(error) = retention::clean(app.handle(), &storage, &settings) {
+            if let Err(error) = retention::clean(app.handle(), storage, &settings) {
                 eprintln!("History cleanup: {error}");
             }
             platform::set_shortcut(
@@ -1541,26 +1596,6 @@ pub fn run() {
             .map_err(std::io::Error::other)?;
             words::set_language(&settings.app_language);
             platform::install_tray(app.handle())?;
-            let manager = Arc::new(DictationManager {
-                controls: Mutex::new(()),
-                settings_lock: Mutex::new(()),
-                generation: AtomicU64::new(0),
-                storage,
-                snapshot: Mutex::new(Snapshot::default()),
-                capture: Mutex::new(None),
-                speech: Mutex::new(None),
-                text: Mutex::new(None),
-                session_settings: Mutex::new(None),
-                target: Mutex::new(0),
-                cancelled: Arc::new(AtomicBool::new(false)),
-                worker_running: AtomicBool::new(false),
-                download_cancelled: Arc::new(AtomicBool::new(false)),
-                download_in_progress: Mutex::new(false),
-                overlay_over_fullscreen: AtomicBool::new(settings.overlay_over_fullscreen),
-                overlay_area: Mutex::new((64.0, 24.0)),
-                overlay_dock: Mutex::new(Dock::parse(&settings.overlay_dock).unwrap_or_default()),
-                overlay_dragging: AtomicBool::new(false),
-            });
             app.manage(manager.clone());
             // The windows ask for data as soon as they load, so they open only now.
             for config in &app.config().app.windows {
@@ -1588,11 +1623,12 @@ pub fn run() {
                     }
                 }
             });
-            let overlay_app = app.handle().clone();
-            let overlay_manager = manager.clone();
-            std::thread::spawn(move || watch_overlay(overlay_app, overlay_manager));
-            let engine_manager = manager.clone();
-            std::thread::spawn(move || keep_engines_ready(&engine_manager));
+            #[cfg(desktop)]
+            {
+                let app = app.handle().clone();
+                let manager = manager.clone();
+                std::thread::spawn(move || watch_overlay(app, manager));
+            }
             let (sender, receiver) = std::sync::mpsc::channel();
             if let Err(error) = platform::start_hook(sender) {
                 eprintln!("Global shortcut unavailable: {error}");
@@ -1635,12 +1671,19 @@ pub fn run() {
             import_audio,
             retranscribe,
             cancel_dictation,
+            #[cfg(desktop)]
             set_overlay_area,
+            #[cfg(desktop)]
             drag_overlay,
+            #[cfg(desktop)]
             settle_overlay,
             list_recoverable_recordings,
             retry_recording,
             copy_text,
+            #[cfg(target_os = "android")]
+            platform::update::newer_version,
+            #[cfg(target_os = "android")]
+            platform::update::download_version,
             get_permissions,
             ask_permission,
             list_microphones,
@@ -1681,7 +1724,7 @@ pub fn run() {
             upsert_snippet,
             delete_snippet
         ])
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("Could not start Riplet")
         .run(|app, event| {
             // A click on the icon in the Dock.

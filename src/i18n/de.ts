@@ -629,6 +629,21 @@ export default {
   'Riplet may not type in other apps yet.': 'Riplet darf noch nicht in andere Apps tippen.',
   'Riplet may not type yet. Allow it in System Settings → Privacy & Security → Accessibility.': 'Riplet darf noch nicht tippen. Erlaube es unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.',
   'Riplet may not use the microphone. Allow it in System Settings → Privacy & Security.': 'Riplet darf das Mikrofon nicht nutzen. Erlaube es unter Systemeinstellungen → Datenschutz & Sicherheit.',
+  // Phone
+  'Tap and speak': 'Tippen und sprechen',
+  'Turn on Riplet': 'Schalte Riplet ein',
+  'Choose Riplet': 'Wähle Riplet',
+  'Riplet does not listen in password fields.': 'In Passwortfeldern hört Riplet nicht zu.',
+  'Other keyboard': 'Andere Tastatur',
+  'Space': 'Leertaste',
+  'Tap again when done': 'Tippe nochmal, wenn du fertig bist',
+  'Enter': 'Eingabe',
+  'The text field is gone. Your text is in Riplet.': 'Das Textfeld ist weg. Dein Text ist in Riplet.',
+  'This phone is too old for Riplet.': 'Dieses Handy ist zu alt für Riplet.',
+  'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet darf das Mikrofon nicht nutzen. Erlaube es in den Einstellungen deines Handys.',
+  'Version {version} is ready to download.': 'Version {version} steht zum Laden bereit.',
+  'Open Riplet': 'Riplet öffnen',
+  // Phone
 } satisfies Record<string, Entry>;
 
 export const sayings: Sayings = {

@@ -1,11 +1,14 @@
-//! Everything that differs between Windows, Linux and macOS. The rest of Riplet only calls
+//! Everything that differs between Windows, Linux, macOS and Android. The rest of Riplet only calls
 //! `platform::…`, and every system offers the same functions with the same names.
 //! What one system cannot do returns an error with a clear message, or does nothing.
+#[cfg(desktop)]
 #[cfg_attr(not(windows), allow(dead_code))]
 mod keys;
+#[cfg(desktop)]
 mod tray;
 #[cfg(target_os = "macos")]
 pub use tray::show_main;
+#[cfg(desktop)]
 pub use tray::{background_launch, install_tray, single_instance, translate_tray, tray_status};
 
 #[cfg(windows)]
@@ -18,14 +21,19 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::*;
+
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
 mod shared;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
 pub use shared::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "android")), allow(dead_code))]
 pub enum Permission {
     /// The system will ask the next time.
     Open,
@@ -42,6 +50,7 @@ pub struct Permissions {
 
 /// What the dictation shortcut asks for. The number is the window that gets the text.
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(mobile, allow(dead_code))]
 pub enum Action {
     Toggle(isize),
     Start(isize),

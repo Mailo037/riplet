@@ -1,7 +1,7 @@
 import type { IconName } from './Icon';
 
 // Review data only. The app ships the SVGs in Icon.tsx without this catalogue.
-type Group = 'Dictation & playback' | 'Navigation' | 'History & dictionary' | 'Settings' | 'Window';
+type Group = 'Dictation & playback' | 'Navigation' | 'History & dictionary' | 'Settings' | 'Window' | 'Phone keyboard';
 type Spec = { group: Group; use: string; sizes: number[] };
 
 export const iconCatalog = {
@@ -19,6 +19,10 @@ export const iconCatalog = {
   popout:   { group: 'Navigation', use: 'Open a note in its own Scratchpad window.', sizes: [16] },
   sliders:  { group: 'Navigation', use: 'Open Settings.', sizes: [18] },
   sidebar:  { group: 'Navigation', use: 'Expand or collapse the sidebar. The inner line moves with it.', sizes: [17] },
+
+  keyboard: { group: 'Phone keyboard', use: 'Switch to another keyboard.', sizes: [22] },
+  backspace: { group: 'Phone keyboard', use: 'Delete the character before the cursor.', sizes: [22] },
+  enter:    { group: 'Phone keyboard', use: 'Send, search or start a new line.', sizes: [22] },
 
   search:   { group: 'History & dictionary', use: 'Find dictations in History.', sizes: [18] },
   text:     { group: 'History & dictionary', use: 'Open or close a transcript from its menu.', sizes: [16] },

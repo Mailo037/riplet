@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { demoEntries } from '../demoData';
 import { EntryList } from '../Entries';
 import { formatBytes } from '../format';
@@ -11,7 +11,7 @@ import { useLayers } from '../ui/layers';
 
 const PAGE_SIZE = 20;
 
-export function HistoryPage({ dictation, initialQuery = '', learnCorrections = false }: { dictation: Dictation; initialQuery?: string; learnCorrections?: boolean }) {
+export function HistoryPage({ dictation, initialQuery = '', learnCorrections = false, action }: { dictation: Dictation; initialQuery?: string; learnCorrections?: boolean; action?: ReactNode }) {
   const { toast } = useLayers();
   const [search, setSearch] = useState(initialQuery);
   const searchField = useRef<HTMLInputElement>(null);
@@ -86,6 +86,7 @@ export function HistoryPage({ dictation, initialQuery = '', learnCorrections = f
     <div className="page-heading history-heading">
       <h1>{t('History')}</h1>
       {displayEntries && displayEntries.length > 0 && <span className="badge">{t('{count} dictations', { count: displayEntries.length })}</span>}
+      {action}
     </div>
     <Notice danger message={error} />
     <div className="search">

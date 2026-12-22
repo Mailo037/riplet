@@ -34,7 +34,7 @@ const DOT = 3;
 
 // Your voice starts in the middle and runs outwards. Silence stays flat.
 // Drawn frame by frame outside React, and only while something moves.
-function VoiceWave({ live, bars, upright }: { live: boolean; bars: number; upright: boolean }) {
+export function VoiceWave({ live, bars, upright }: { live: boolean; bars: number; upright: boolean }) {
   const wave = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const items = Array.from(wave.current?.children ?? []) as HTMLElement[];
@@ -103,7 +103,7 @@ function stageCorner(dock: Dock) {
 }
 
 // Keeps the end of a long dictation. Each word keeps its number, so only new words fade in.
-function lastWords(text: string) {
+export function lastWords(text: string) {
   const words = text.split(/\s+/).filter(Boolean);
   const first = Math.max(0, words.length - 120);
   return words.slice(first).map((word, index) => ({ word, id: first + index }));

@@ -629,6 +629,20 @@ export default {
   'Riplet may not type yet. Allow it in System Settings → Privacy & Security → Accessibility.': 'Riplet 还不能输入文字。请在“系统设置”→“隐私与安全性”→“辅助功能”中允许。',
   'Riplet may not use the microphone. Allow it in System Settings → Privacy & Security.': 'Riplet 不能使用麦克风。请在“系统设置”→“隐私与安全性”中允许。',
 
+  // Phone
+  'Tap and speak': '点按说话',
+  'Turn on Riplet': '打开 Riplet',
+  'Choose Riplet': '选择 Riplet',
+  'Riplet does not listen in password fields.': 'Riplet 不会在密码框中聆听。',
+  'Other keyboard': '其他键盘',
+  'Space': '空格',
+  'Tap again when done': '说完后再点一下',
+  'Enter': '回车',
+  'The text field is gone. Your text is in Riplet.': '文本框已关闭。你的文字在 Riplet 里。',
+  'This phone is too old for Riplet.': '这部手机太旧，无法使用 Riplet。',
+  'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet 无法使用麦克风。请在手机设置中允许。',
+  'Version {version} is ready to download.': '版本 {version} 可以下载了。',
+  'Open Riplet': '打开 Riplet',
 } satisfies Texts;
 
 export const sayings: Sayings = {

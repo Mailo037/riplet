@@ -139,6 +139,10 @@ export const messages = [
   // What a Mac asks before an app may type or listen
   'Riplet may not type yet. Allow it in System Settings → Privacy & Security → Accessibility.',
   'Riplet may not use the microphone. Allow it in System Settings → Privacy & Security.',
+  // Permissions and typing on a phone
+  'Riplet may not use the microphone. Allow it in the settings of your phone.',
+  'The text field is gone. Your text is in Riplet.',
+  'This phone is too old for Riplet.',
   // From this side, but sent the same way
   'Setup did not return both models.',
   'An unexpected desktop error occurred. Try again.',

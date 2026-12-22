@@ -1,0 +1,45 @@
+/* The same pages on a phone: the sidebar becomes a bar at the bottom, and rows may take two lines. */
+[data-platform='android'] {
+  --above-safe: env(safe-area-inset-top, 0px); --below-safe: env(safe-area-inset-bottom, 0px);
+  --control: 40px; --row: 52px; --body: 15px;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-platform='android'] .frame { background: var(--surface); }
+[data-platform='android'] .titlebar { padding: var(--above-safe) var(--s4) 0; height: calc(var(--bar) + var(--above-safe)); }
+[data-platform='android'] .body { flex-direction: column-reverse; }
+[data-platform='android'] .body > main { border-radius: 0; }
+[data-platform='android'] .page { padding: calc(var(--above-safe) + var(--s4)) var(--s4) var(--s6); }
+[data-platform='android'] .titlebar ~ .body .page { padding-top: var(--s4); }
+
+[data-platform='android'] .sidebar { width: auto; flex-direction: row; padding: var(--s2) var(--s2) calc(var(--s2) + var(--below-safe)); background: var(--bg); transition: none; }
+[data-platform='android'] .sidebar > nav { flex: 4; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+[data-platform='android'] .sidebar > div:not(.nav-hover-pill) { flex: 1; min-width: 0; }
+[data-platform='android'] .nav-hover-pill { display: none; }
+[data-platform='android'] .sidebar .nav-link { height: 52px; flex-direction: column; justify-content: center; gap: 6px; padding: 0; font-size: 12px; }
+[data-platform='android'] .sidebar .nav-link span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; opacity: 1; line-height: 1.2; }
+
+/* The five settings sections stay on one line. In long languages they scroll sideways. */
+[data-platform='android'] .settings > nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--s4)); padding-inline: var(--s4); }
+[data-platform='android'] .settings > nav .nav-link { flex: none; }
+[data-platform='android'] .settings > nav .icon { display: none; }
+/* A choice gets its own line below its name. A switch stays beside it. */
+[data-platform='android'] .setting:has(.select, .segments, .actions) { flex-wrap: wrap; }
+[data-platform='android'] .setting:has(.select, .segments, .actions) .setting-text { flex-basis: 100%; }
+[data-platform='android'] .setting .select { width: 100%; }
+[data-platform='android'] .setting .segments { flex: 1; }
+[data-platform='android'] .setting .segments button { flex: 1; height: 34px; }
+[data-platform='android'] .microphone-controls { width: 100%; }
+
+[data-platform='android'] .nature-card p { max-width: 80cqi; }
+[data-platform='android'] .review-columns { flex-direction: column; }
+[data-platform='android'] .review-dialog { width: calc(100vw - 2 * var(--s4)); }
+[data-platform='android'] .toast { bottom: calc(var(--below-safe) + 84px); }
+
+/* The photos fill the whole screen, also behind the bars of the system. */
+[data-platform='android'] .onboarding { margin: 0; border-radius: 0; }
+[data-platform='android'] .onboarding h1 { font-size: 38px; }
+[data-platform='android'] .onboarding-welcome { left: var(--s5); right: var(--s5); bottom: calc(var(--below-safe) + 40px); }
+[data-platform='android'] .onboarding-stage { padding: var(--above-safe) var(--s5) 0; inset: 0 0 calc(60px + var(--below-safe)); }
+[data-platform='android'] .onboarding-footer { bottom: calc(var(--below-safe) + var(--s3)); }
+[data-platform='android'] .stage-try textarea { width: 100%; height: 100%; }
+[data-platform='android'] .history-heading .badge { margin-right: auto; }

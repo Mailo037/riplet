@@ -102,7 +102,7 @@ pub fn release_warm_server() {
     }
 }
 
-/// Called by the desktop watcher even when no further recordings start.
+/// Called regularly, even when no further recordings start.
 pub fn expire_warm_server() {
     if let Some(cache) = WARM_SERVER.get() {
         if let Ok(mut slot) = cache.lock() {
@@ -577,7 +577,8 @@ fn acquire_server(
             "--threads",
             "4",
             "--asr.backend.threads",
-            "2",
+            // A phone needs more of its slower cores to keep up with the voice.
+            if cfg!(mobile) { "4" } else { "2" },
         ]);
     }
     runtime.select_device(&mut command);

@@ -1,10 +1,11 @@
-import { check } from '@tauri-apps/plugin-updater';
+import { check, type Update } from '@tauri-apps/plugin-updater';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { translate, type AppLanguage } from './i18n';
+import { onPhone } from './platform';
 
 export interface Review {
   id: string;
@@ -146,9 +147,10 @@ export const errorMessage = (error: unknown) => translate(rawMessage(error));
 export const isCancelled = (error: unknown) => /cancel/i.test(rawMessage(error));
 
 export const api = {
-  checkForUpdates: () => check({ timeout: 20000 }),
-  installUpdate: (update: NonNullable<Awaited<ReturnType<typeof check>>>) =>
-    update.downloadAndInstall(undefined, { timeout: 300000 }),
+  // Android installs an app itself, so there Riplet only opens the download.
+  checkForUpdates: () => (onPhone ? invoke<{ version: string } | null>('newer_version') : check({ timeout: 20000 })),
+  installUpdate: (update: Update | { version: string }) =>
+    ('downloadAndInstall' in update ? update.downloadAndInstall(undefined, { timeout: 300000 }) : invoke<void>('download_version', update)),
   minimizeWindow: () => getCurrentWindow().minimize(),
   closeWindow: () => getCurrentWindow().close(),
   // The language of the app, already decided if the setting follows Windows.

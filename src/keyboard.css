@@ -1,0 +1,20 @@
+/* Riplet as the keyboard of a phone. `HEIGHT` in Keyboard.kt gives it 264px. */
+[data-view='keyboard'] body { background: var(--bg); }
+.keyboard { position: relative; height: 100%; display: flex; flex-direction: column; padding: var(--s4) var(--s4) var(--s3); user-select: none; -webkit-tap-highlight-color: transparent; }
+.keyboard-text { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding-inline: 44px; text-align: center; font-size: var(--heading); line-height: 1.45; mask-image: linear-gradient(transparent, black 20px); }
+.keyboard:not(.recording, .working) .keyboard-text { justify-content: center; }
+.keyboard-hint { color: var(--ink-2); text-wrap: balance; }
+.keyboard.failed .keyboard-text { color: var(--danger); font-size: var(--read); }
+.keyboard.working .live-words { opacity: .6; }
+.keyboard-app { position: absolute; top: var(--s3); right: var(--s3); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); }
+.keyboard-wave { height: 24px; margin-block: var(--s3); display: grid; place-items: center; opacity: 0; transition: opacity var(--calm) var(--ease); }
+.keyboard.recording .keyboard-wave { opacity: 1; }
+.keyboard-row { display: grid; grid-template-columns: 1fr 1fr 76px 1fr 1fr; align-items: center; justify-items: center; gap: var(--s2); }
+.keyboard-key { width: 100%; height: 52px; display: grid; place-items: center; border-radius: var(--radius); background: var(--tile); color: var(--ink-2); transition: background var(--quick); touch-action: none; }
+.keyboard-key:active { background: var(--lift); transition: none; }
+.key-space i { width: 22px; height: 6px; border: solid currentColor; border-width: 0 1.9px 1.9px; border-radius: 0 0 2px 2px; }
+.keyboard-mic { width: 76px; height: 76px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: transform var(--quick) var(--ease), background var(--calm) var(--ease), opacity var(--quick); }
+.keyboard-mic:active { transform: scale(.94); }
+.keyboard-mic:disabled { background: var(--lift); color: var(--ink-3); }
+.keyboard.working .keyboard-mic { animation: breathe 1.4s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: .5; } }

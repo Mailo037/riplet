@@ -628,6 +628,20 @@ export default {
   'Riplet may not type in other apps yet.': 'Ripletはまだ他のアプリに入力できません。',
   'Riplet may not type yet. Allow it in System Settings → Privacy & Security → Accessibility.': 'Ripletはまだ入力できません。「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」で許可してください。',
   'Riplet may not use the microphone. Allow it in System Settings → Privacy & Security.': 'Ripletはマイクを使えません。「システム設定」→「プライバシーとセキュリティ」で許可してください。',
+  // Phone
+  'Tap and speak': 'タップして話す',
+  'Turn on Riplet': 'Riplet をオンに',
+  'Choose Riplet': 'Riplet を選ぶ',
+  'Riplet does not listen in password fields.': 'パスワード欄では聞き取りません。',
+  'Other keyboard': '他のキーボード',
+  'Space': 'スペース',
+  'Tap again when done': '終わったらもう一度タップ',
+  'Enter': '改行',
+  'The text field is gone. Your text is in Riplet.': '入力欄がなくなりました。テキストは Riplet にあります。',
+  'This phone is too old for Riplet.': 'このスマホは古すぎて Riplet を使えません。',
+  'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet はマイクを使えません。スマホの設定で許可してください。',
+  'Version {version} is ready to download.': 'バージョン {version} をダウンロードできます。',
+  'Open Riplet': 'Riplet を開く',
 } satisfies Texts;
 
 export const sayings: Sayings = {

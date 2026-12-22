@@ -629,6 +629,20 @@ export default {
   'Riplet may not type yet. Allow it in System Settings → Privacy & Security → Accessibility.': 'Riplet non può ancora scrivere. Consentilo in Impostazioni di Sistema → Privacy e sicurezza → Accessibilità.',
   'Riplet may not use the microphone. Allow it in System Settings → Privacy & Security.': 'Riplet non può usare il microfono. Consentilo in Impostazioni di Sistema → Privacy e sicurezza.',
 
+  // Phone
+  'Tap and speak': 'Tocca e parla',
+  'Turn on Riplet': 'Attiva Riplet',
+  'Choose Riplet': 'Scegli Riplet',
+  'Riplet does not listen in password fields.': 'Riplet non ascolta nei campi password.',
+  'Other keyboard': 'Altra tastiera',
+  'Space': 'Spazio',
+  'Tap again when done': 'Tocca di nuovo quando hai finito',
+  'Enter': 'Invio',
+  'The text field is gone. Your text is in Riplet.': 'Il campo di testo non c’è più. Il tuo testo è in Riplet.',
+  'This phone is too old for Riplet.': 'Questo telefono è troppo vecchio per Riplet.',
+  'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet non può usare il microfono. Consentilo nelle impostazioni del telefono.',
+  'Version {version} is ready to download.': 'La versione {version} è pronta da scaricare.',
+  'Open Riplet': 'Apri Riplet',
 } satisfies Texts;
 
 export const sayings: Sayings = {

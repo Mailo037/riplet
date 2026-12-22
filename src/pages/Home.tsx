@@ -7,7 +7,7 @@ import type { Setup } from '../Setup';
 import { useHistoryVersion, useTypingAllowed, type Dictation, type SettingsStore } from '../hooks';
 import { api, desktopAvailable, errorMessage, type HomeHistory } from '../ipc';
 import { phaseDetails } from '../phase';
-import { isMac, shortcutLabel } from '../platform';
+import { asksToType, onPhone, shortcutLabel } from '../platform';
 import { Button, Empty, Notice } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
 import { Icon } from '../ui/Icon';
@@ -43,8 +43,8 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
   const displayRecent = recent?.entries.length ? recent : !desktopAvailable ? demoHomeHistory : recent ?? { entries: [], counts: [] };
   const shortcut = shortcutLabel(store.settings?.shortcut ?? 'Ctrl+Win');
   const modelsReady = Boolean(store.engines && store.ready && !missing);
-  const keys = <kbd aria-label={t('Global shortcut {shortcut}', { shortcut })}>{shortcut}</kbd>;
-  const canType = useTypingAllowed(isMac && modelsReady) !== false;
+  const keys = !onPhone && <kbd aria-label={t('Global shortcut {shortcut}', { shortcut })}>{shortcut}</kbd>;
+  const canType = useTypingAllowed(asksToType && modelsReady) !== false;
   const openSetup = <Button kind="main" onClick={() => setup.custom || (store.ready?.speech && !needsEngines) ? onOpen('models') : onSetup()}>{running ? t('Show progress') : t('Set up')}</Button>;
   const dictate = <Button kind="main" icon={recording ? 'stop' : 'mic'}
     onClick={() => void dictation.toggle()} disabled={blocked || (!recording && !!missing)}>

@@ -117,31 +117,17 @@ fn check_language(settings: &Settings) -> Result<(), String> {
     ))
 }
 
-fn insert_text(
-    app: &tauri::AppHandle,
-    target: isize,
-    text: &str,
-    method: &str,
-) -> Result<(), String> {
-    match scratchpad::label_of(app, target) {
-        Some(label) => app
-            .emit_to(label, "scratchpad-insert", text)
-            .map_err(|e| e.to_string()),
-        None => platform::insert(target, text, method),
-    }
-}
-
 impl DictationManager {
     pub(super) fn start_task(
         self: &Arc<Self>,
-        app: &tauri::AppHandle,
+        app: &impl Shell,
         target: isize,
         task: Task,
     ) -> Result<(), String> {
         if self.worker_running.load(Ordering::Acquire) {
             return Err("The previous dictation is stopping. Try again shortly.".into());
         }
-        let target = if is_scratch(app, target) {
+        let target = if app.is_scratchpad(target) {
             target
         } else {
             platform::insertion_target(target)
@@ -152,7 +138,7 @@ impl DictationManager {
 
     pub(super) fn configure(
         &self,
-        app: &tauri::AppHandle,
+        app: &impl Shell,
         target: isize,
         mut task: Task,
     ) -> Result<Settings, String> {
@@ -174,7 +160,7 @@ impl DictationManager {
             return Err("Download a text model or turn on Fast mode for plain dictation.".into());
         }
         if matches!(task, Task::Edit(_)) {
-            if target == 0 || is_scratch(app, target) || !settings.voice_edit {
+            if target == 0 || app.is_scratchpad(target) || !settings.voice_edit {
                 return Err("Select text in another app and enable Voice edit first.".into());
             }
             let selected = platform::selected_text(target)?;
@@ -195,7 +181,7 @@ impl DictationManager {
 
     pub(super) fn process_text(
         &self,
-        app: &tauri::AppHandle,
+        app: &impl Shell,
         raw: String,
         settings: Settings,
         audio: Option<(Vec<i16>, u32)>,
@@ -312,7 +298,7 @@ impl DictationManager {
                 s.phase.transition(Phase::Inserting)?;
                 drop(s);
                 self.publish(app);
-                if let Err(e) = insert_text(app, target, &text, &settings.paste_method) {
+                if let Err(e) = app.insert(target, &text, &settings.paste_method) {
                     self.storage.update_history(id, &text, "insertion_failed")?;
                     return Err(e);
                 }
@@ -338,14 +324,14 @@ impl DictationManager {
             s.phase.transition(Phase::Completed)?;
             drop(s);
             self.publish(app);
-            show_main(app);
+            app.show_main();
         }
         Ok(())
     }
 
     pub(super) fn handle(
         self: &Arc<Self>,
-        app: &tauri::AppHandle,
+        app: &impl Shell,
         action: platform::Action,
     ) -> Result<(), String> {
         if matches!(action, Action::Cancel) {
@@ -357,7 +343,7 @@ impl DictationManager {
             (s.phase, s.review.is_some())
         };
         if review {
-            show_main(app);
+            app.show_main();
             return Ok(());
         }
         if phase == Phase::Recording {
@@ -380,12 +366,12 @@ impl DictationManager {
             Action::PasteLast(target) => {
                 let text = self.storage.last_dictation()?;
                 let method = self.storage.get_settings()?.paste_method.clone();
-                let target = if is_scratch(app, target) {
+                let target = if app.is_scratchpad(target) {
                     target
                 } else {
                     platform::insertion_target(target)
                 };
-                insert_text(app, target, &text, &method)
+                app.insert(target, &text, &method)
             }
             Action::Start(t) | Action::Toggle(t) => self.start_task(app, t, Task::Dictate),
             Action::Edit(t) => self.start_task(app, t, Task::Edit(String::new())),
@@ -395,21 +381,8 @@ impl DictationManager {
     }
 }
 
-pub(super) fn is_scratch(app: &tauri::AppHandle, target: isize) -> bool {
-    scratchpad::label_of(app, target).is_some()
-}
-
-fn show_main(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        platform::set_webview_suspended(&w, false);
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
-}
-
 pub(super) fn pause_dictation(
-    app: tauri::AppHandle,
+    app: &impl Shell,
     state: &DictationManager,
 ) -> Result<(), String> {
     let _lock = state.controls.lock().map_err(|e| e.to_string())?;
@@ -427,7 +400,7 @@ pub(super) fn pause_dictation(
         .set_paused(paused)?;
     s.paused = paused;
     drop(s);
-    state.publish(&app);
+    state.publish(app);
     Ok(())
 }
 
@@ -451,7 +424,7 @@ pub(super) async fn finish_review(
         if accept {
             match r.kind {
                 "edit" => platform::replace_selection(r.target, &r.original, &r.result, &r.method)?,
-                "translate" if r.target != 0 => insert_text(&app, r.target, &r.result, &r.method)?,
+                "translate" if r.target != 0 => app.insert(r.target, &r.result, &r.method)?,
                 _ => (),
             }
             // Never store another app's selected text or the voice instruction.

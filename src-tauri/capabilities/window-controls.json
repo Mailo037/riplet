@@ -3,6 +3,7 @@
   "identifier": "window-controls",
   "description": "Custom titlebar controls for the main Riplet window",
   "windows": ["main"],
+  "platforms": ["windows", "macOS", "linux"],
   "permissions": [
     "updater:allow-check",
     "updater:allow-download-and-install",

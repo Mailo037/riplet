@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { onPhone } from './platform';
 import { t, translate, type Text, type Values } from './i18n';
 import {
   api, desktopAvailable, errorMessage, isCancelled, rawMessage,
-  type Dock, type ModelDownloadProgress, type ModelKind, type RuntimeStatus, type Settings, type Snapshot,
+  type Dock, type ModelDownloadProgress, type ModelKind, type Permission, type RuntimeStatus, type Settings, type Snapshot,
 } from './ipc';
 
 // Only the visible meters need the frequent audio events.
@@ -67,17 +68,17 @@ export function useHistoryVersion() {
 }
 
 // The person gives a permission in System Settings, not here, so look until it is there.
-export function useTypingAllowed(watch: boolean) {
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+export function useTypingAccess(watch: boolean) {
+  const [access, setAccess] = useState<Permission | null>(null);
   useEffect(() => {
-    if (!desktopAvailable) { setAllowed(true); return; }
+    if (!desktopAvailable) { setAccess('granted'); return; }
     if (!watch) return;
     let active = true;
     let timer = 0;
     const look = () => {
       api.getPermissions().then(({ typing }) => {
         if (!active) return;
-        setAllowed(typing === 'granted');
+        setAccess(typing);
         if (typing !== 'granted') timer = window.setTimeout(look, 1000);
       }).catch(() => { /* Riplet says so when it cannot type. */ });
     };
@@ -85,7 +86,12 @@ export function useTypingAllowed(watch: boolean) {
     window.addEventListener('focus', look);
     return () => { active = false; window.clearTimeout(timer); window.removeEventListener('focus', look); };
   }, [watch]);
-  return allowed;
+  return access;
+}
+
+export function useTypingAllowed(watch: boolean) {
+  const access = useTypingAccess(watch);
+  return access && access === 'granted';
 }
 
 // Keep the bar in sync without starting the main window's model checks.
@@ -503,7 +509,7 @@ export function useAppUpdate() {
         setMessage(['Checking for updates…']);
         const next = await api.checkForUpdates();
         setUpdate(next);
-        setMessage(next ? ['Version {version} is ready. Riplet will restart.', { version: next.version }] : ['Riplet is up to date.']);
+        setMessage(next ? [onPhone ? 'Version {version} is ready to download.' : 'Version {version} is ready. Riplet will restart.', { version: next.version }] : ['Riplet is up to date.']);
       }
     } catch {
       setMessage([update ? 'Could not install the update. Try again.' : 'Could not check for updates. Check your connection and try again.']);

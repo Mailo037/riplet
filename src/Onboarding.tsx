@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { howToWords, Keys } from './HowTo';
-import { useMicrophone, useTypingAllowed, type Dictation, type ModelDownloads, type SettingsStore } from './hooks';
+import { useMicrophone, useTypingAccess, type Dictation, type ModelDownloads, type SettingsStore } from './hooks';
 import { t, translate } from './i18n';
 import { api, desktopAvailable, errorMessage, type Settings } from './ipc';
 import { languageOptions } from './languages';
 import { phaseDetails } from './phase';
-import { isMac } from './platform';
+import { asksToType, onPhone } from './platform';
 import { setupAction, type Setup } from './Setup';
 import { Button, Select, Wave } from './ui/base';
 import './onboarding.css';
@@ -17,8 +17,8 @@ const allSteps = [
   { id: 'access', image: 'card-moss' },
   { id: 'try', image: 'dictionary-canopy' },
 ] as const;
-// Only macOS asks before an app may type into other apps.
-const steps = allSteps.filter(({ id }) => id !== 'access' || isMac);
+// A Mac asks before an app may type into other apps. A phone wants its keyboard turned on and chosen.
+const steps = allSteps.filter(({ id }) => id !== 'access' || asksToType);
 
 // Every step reports how far it is, from 0 to 1. The photo is blurred until then.
 type StepProps = { onClear: (clear: number) => void; next: () => void };
@@ -72,12 +72,13 @@ function MicrophoneStep({ settings, store, onClear, next }: StepProps & { settin
 
 // The switch looks like the one in System Settings and turns on together with it.
 function AccessStep({ onClear, next }: StepProps) {
-  const allowed = useTypingAllowed(true) === true;
+  const access = useTypingAccess(true);
+  const allowed = access === 'granted';
   const [error, setError] = useState('');
   useEffect(() => { onClear(allowed ? 1 : 0); }, [onClear, allowed]);
   const ask = () => { api.askPermission('typing').catch((cause: unknown) => setError(errorMessage(cause))); };
   return <Stage title={allowed ? t('Riplet can type') : t('Let Riplet type')} error={error}
-    action={<Button kind="main" onClick={allowed ? next : ask}>{allowed ? t('Continue') : t('Allow')}</Button>}>
+    action={<Button kind="main" onClick={allowed ? next : ask}>{allowed ? t('Continue') : !onPhone ? t('Allow') : access === 'denied' ? t('Choose Riplet') : t('Turn on Riplet')}</Button>}>
     <div className="stage-access" aria-hidden="true">
       <img src="/icon.svg" width={32} height={32} alt="" /><span>Riplet</span><span className="toggle" data-on={allowed}><span /></span>
     </div>
