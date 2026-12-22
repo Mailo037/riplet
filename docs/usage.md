@@ -2,7 +2,7 @@
 
 [Set up the engines and models](getting-started.md) before your first dictation.
 
-This guide names the keys of a Windows keyboard. On a Mac, **Win** is **⌘ command** and **Alt** is **⌥ option**. **Ctrl+B** in the window is **⌘B**.
+This guide names the keys of a Windows keyboard. On a Mac, **Win** is **⌘ command** and **Alt** is **⌥ option**. **Ctrl+B** in the window is **⌘B**. On Linux **Win** is **Super**, and some desktops need [another shortcut](getting-started.md#install-on-linux).
 
 ## Record in any app
 

@@ -17,16 +17,31 @@ The introduction then asks for two permissions. **Microphone** lets Riplet hear 
 
 The shortcut is **⌃ control + ⌘ command**. Riplet lives in the menu bar near the clock.
 
+## Install on Linux
+
+You need a 64-bit Intel or AMD computer with Ubuntu 22.04, Debian 12, Fedora 38 or anything newer. The [latest release](https://github.com/Mailo037/riplet/releases/latest) has two files:
+
+- **`.deb`** for Ubuntu, Debian and Linux Mint. Open it with the software center or run `sudo apt install ./Riplet_*_amd64.deb`.
+- **`.AppImage`** for every other system. Allow it to run in the file properties or with `chmod +x`, then open it. Some systems need the package `libfuse2` or `fuse-libs` for it.
+
+Both update under **Settings → General → Check for updates**. The `.deb` asks for your password.
+
+The shortcut depends on the desktop. **Settings → Recording** shows only what works on yours:
+
+- **X11**, for example Linux Mint and Xfce: **Ctrl+Super**, as on Windows.
+- **Wayland** with KDE Plasma 6, GNOME 48 or newer: **Ctrl+Alt+Space**. The desktop asks once whether Riplet may listen for it and once whether it may type for you. Allow both.
+- **Older Wayland desktops**, for example Ubuntu 24.04: apps can’t listen for shortcuts there. Add one in the keyboard settings of your desktop that runs `riplet --toggle`. For an AppImage, use its full path instead of `riplet`. Press it to start and again to finish.
+
 ## Set up
 
-You’ll need a microphone and an internet connection for the initial downloads. If you’re starting from source, follow the [Windows build instructions](development.md) to launch Riplet.
+You’ll need a microphone and an internet connection for the initial downloads. If you’re starting from source, follow the [build instructions](development.md) to launch Riplet.
 
 Riplet opens with a short introduction. It downloads what Riplet needs, tests your microphone and lets you try a first dictation. You can continue while it downloads. If you stop, the next try continues from there. Leave the introduction at any time and open it again under **Settings → General → Introduction**.
 
 To do the same in Settings:
 
 1. Open **Settings → Models** and click **Set up** next to **Recommended**. Riplet installs missing engines, checks existing files and selects both models together. If the pair already shows **In use**, skip this step.
-2. Expand **Engines** to check your hardware. Automatic setup tries Vulkan for speech and text on compatible GPUs with at least 4 GB of memory. On a Mac it uses Metal. Each engine can run on CPU. A CUDA text engine from an earlier version stays in use. GPU support is in beta. If dictation stalls, select **Use CPU**. **Detect GPU** tries automatic setup again.
+2. Expand **Engines** to check your hardware. Automatic setup tries Vulkan for speech and text on compatible GPUs with at least 4 GB of memory. On a Mac it uses Metal, on Linux the same Vulkan engines as on Windows. Each engine can run on CPU. A CUDA text engine from an earlier version stays in use. GPU support is in beta. If dictation stalls, select **Use CPU**. **Detect GPU** tries automatic setup again.
 3. Open **Settings → Recording**. Choose a microphone and click **Test**. Speak for three seconds. Riplet discards the test audio.
 
 The recommended models are Nemotron 3.5 ASR 0.6B (742 MB) and Qwen3.5 0.8B (533 MB). Allow about 1.27 GB for the models plus engine files. The GPU setup downloads about 54 MB of engines and the CPU setup about 36 MB. Allow about 2 GB of free space in total.

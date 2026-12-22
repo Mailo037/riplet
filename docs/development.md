@@ -1,6 +1,6 @@
 # Developing Riplet
 
-Riplet uses Tauri 2, Rust, React, and plain CSS. It runs on Windows and on Macs with Apple silicon from the same code.
+Riplet uses Tauri 2, Rust, React, and plain CSS. It runs on Windows, Linux and Macs with Apple silicon from the same code.
 
 ## Run on Windows
 
@@ -21,6 +21,14 @@ The app is signed without a certificate (`signingIdentity: "-"`). macOS ties per
 
 The [macOS workflow](../.github/workflows/macos.yml) runs the Rust tests, installs the real engines, builds the app and starts it. GitHub’s Macs cannot run models on Metal, so try a dictation on a real Mac.
 
+## Run on Linux
+
+Install Node.js with npm and Rust, then run `scripts/linux-packages.sh` for the libraries on Ubuntu or Debian. After that, `npm ci` and `npm run tauri -- dev` start Riplet. `npm run tauri -- build` makes the `.deb` and the AppImage in `src-tauri/target/release/bundle`. Without the signing key add `--config '{"bundle":{"createUpdaterArtifacts":false}}'`. Build a release on the oldest supported Ubuntu, because the files don’t run on systems older than the one that built them.
+
+There are two ways to reach other apps. On X11 Riplet reads the keyboard with XInput 2 and types with XTEST. On Wayland its own windows run through XWayland, because only that lets the pill choose its place. The shortcut and the paste keys go through the desktop portals (`platform/linux/portal.rs`), so the desktop asks for permission. Riplet can’t see which app is in front on Wayland, so App styles don’t apply there.
+
+The [Linux workflow](../.github/workflows/linux.yml) runs the Rust tests, installs the real engines, builds both packages and starts them. With an empty text field in focus, `cargo test --manifest-path src-tauri/Cargo.toml --lib typing_and_pasting -- --ignored` checks typing on X11. Test Wayland on a real desktop.
+
 ## Build and test
 
 | Command | Purpose |
@@ -34,7 +42,7 @@ The [macOS workflow](../.github/workflows/macos.yml) runs the Rust tests, instal
 
 Run the debug executable with `--diagnostics` to inspect the local setup without opening a window. Check changed pages in light and dark themes at 760 × 560. Verify microphone capture, both models, and insertion into Notepad on a Windows machine. Automated tests do not cover the full dictation flow.
 
-Pull requests build the frontend and run the Rust tests on a [GitHub Windows runner](../.github/workflows/test.yml).
+Pull requests build the frontend and run the Rust tests on [Windows](../.github/workflows/test.yml), [macOS](../.github/workflows/macos.yml) and [Linux](../.github/workflows/linux.yml).
 
 Languages marked `extra` in `src/languages.ts` use Whisper through `src-tauri/src/whisper.rs` instead of the main speech engine. Its engine and model are pinned there and in `model_config.rs`. `.github/workflows/afrikaans.yml` builds both and publishes them as a prerelease when an `afrikaans-*` tag is created. Never mark that release as latest, because the updater reads the latest one. The Windows workflow transcribes a real Afrikaans clip with them. Selected Whisper models use the same engine.
 

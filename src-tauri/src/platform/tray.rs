@@ -18,6 +18,11 @@ pub fn show_main(app: &AppHandle) {
 
 pub fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_single_instance::init(|app, args, _| {
+        // Lets any desktop start and stop dictation with a shortcut of its own.
+        if args.iter().any(|arg| arg == "--toggle") {
+            crate::toggle_from_outside(app);
+            return;
+        }
         if !args.iter().any(|arg| arg == "--background") {
             show_main(app);
         }

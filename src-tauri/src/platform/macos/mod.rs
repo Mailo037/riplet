@@ -159,17 +159,3 @@ pub fn copy(text: &str) -> Result<(), String> {
 /// macOS lets a hidden page rest by itself.
 pub fn set_webview_suspended(_: &tauri::WebviewWindow, _: bool) {}
 pub fn set_window_webview_suspended(_: &tauri::Window, _: bool) {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "downloads both engines into the data folder"]
-    fn the_real_engines_install_and_start() {
-        install_engines(false, &AtomicBool::new(false)).unwrap();
-        let file = crate::model_config::data_directory().unwrap();
-        let file = file.join("runtimes/runtimes.json");
-        println!("{}", std::fs::read_to_string(file).unwrap());
-    }
-}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "deb",
+      "appimage"
+    ],
+    "category": "Utility",
+    "shortDescription": "Offline voice typing",
+    "linux": {
+      "deb": {
+        "recommends": [
+          "pulseaudio-utils",
+          "gstreamer1.0-plugins-good"
+        ],
+        "files": {
+          "/usr/share/applications/app.riplet.Riplet.desktop": "linux/app.riplet.Riplet.desktop"
+        }
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    }
+  }
+}
