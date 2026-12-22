@@ -27,7 +27,7 @@ Install Node.js with npm and Rust, then run `scripts/linux-packages.sh` for the 
 
 There are two ways to reach other apps. On X11 Riplet reads the keyboard with XInput 2 and types with XTEST. On Wayland its own windows run through XWayland, because only that lets the pill choose its place. The shortcut and the paste keys go through the desktop portals (`platform/linux/portal.rs`), so the desktop asks for permission. Riplet can’t see which app is in front on Wayland, so App styles don’t apply there.
 
-The [Linux workflow](../.github/workflows/linux.yml) runs the Rust tests, installs the real engines, builds both packages and starts them. With an empty text field in focus, `cargo test --manifest-path src-tauri/Cargo.toml --lib typing_and_pasting -- --ignored` checks typing on X11. Test Wayland on a real desktop.
+The [Linux workflow](../.github/workflows/linux.yml) runs the Rust tests, installs the real engines, builds both packages and starts them. With an empty text field in focus, `cargo test --manifest-path src-tauri/Cargo.toml --lib typing_and_pasting -- --ignored` checks typing on X11. For Wayland, KWin can run in a window with `kwin_wayland --x11-display :0 --xwayland`, together with `xdg-desktop-portal` and `xdg-desktop-portal-kde`.
 
 ## Build and test
 
