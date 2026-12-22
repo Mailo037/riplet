@@ -122,7 +122,7 @@ def main():
 
         width, height = (int(n) for n in re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
         density = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
-        adb("shell", "input", "tap", str(width // 2), str(height // 3))
+        tap("Dictated text")
         time.sleep(4)
         picture("10-keyboard")
         # The keyboard is a window of its own, so the big button is found by its place.
