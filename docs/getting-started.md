@@ -6,7 +6,7 @@ Download the x64 setup executable from the [latest release](https://github.com/M
 
 ## Install on a Mac
 
-You need a Mac with Apple silicon (M1 or newer) and macOS 13.3 or newer. Download the `.dmg` file from the [latest release](https://github.com/Mailo037/riplet/releases/latest), open it and drag Riplet into **Applications**.
+This version is in beta. You need a Mac with Apple silicon (M1 or newer) and macOS 13.3 or newer. Download the `.dmg` file from the [latest release](https://github.com/Mailo037/riplet/releases/latest), open it and drag Riplet into **Applications**.
 
 Riplet has no Apple certificate yet, so macOS stops the first start:
 
@@ -19,7 +19,7 @@ The shortcut is **⌃ control + ⌘ command**. Riplet lives in the menu bar near
 
 ## Install on Linux
 
-You need a 64-bit Intel or AMD computer with Ubuntu 22.04, Debian 12, Fedora 38 or anything newer. The [latest release](https://github.com/Mailo037/riplet/releases/latest) has two files:
+This version is in beta. You need a 64-bit Intel or AMD computer with Ubuntu 22.04, Debian 12, Fedora 38 or anything newer. The [latest release](https://github.com/Mailo037/riplet/releases/latest) has two files:
 
 - **`.deb`** for Ubuntu, Debian and Linux Mint. Open it with the software center or run `sudo apt install ./Riplet_*_amd64.deb`.
 - **`.AppImage`** for every other system. Allow it to run in the file properties or with `chmod +x`, then open it. Some systems need the package `libfuse2` or `fuse-libs` for it.
@@ -29,8 +29,8 @@ Both update under **Settings → General → Check for updates**. The `.deb` ask
 The shortcut depends on the desktop. **Settings → Recording** shows only what works on yours:
 
 - **X11**, for example Linux Mint and Xfce: **Ctrl+Super**, as on Windows.
-- **Wayland** with KDE Plasma 6, GNOME 48 or newer: **Ctrl+Alt+Space**. The desktop asks once whether Riplet may listen for it and once whether it may type for you. Allow both.
-- **Older Wayland desktops**, for example Ubuntu 24.04: apps can’t listen for shortcuts there. Add one in the keyboard settings of your desktop that runs `riplet --toggle`. For an AppImage, use its full path instead of `riplet`. Press it to start and again to finish.
+- **Wayland** with KDE Plasma 6, GNOME 48 or newer: **Ctrl+Alt+Space**. The desktop asks once whether Riplet may register its shortcuts and, after your first dictation, whether it may control input devices. Riplet types your text with that. Allow both.
+- **Older Wayland desktops**, for example Ubuntu 24.04 and KDE Plasma 5: apps can’t listen for shortcuts there. Add one in the keyboard settings of your desktop that runs `riplet --toggle`. For an AppImage, use its full path instead of `riplet`. Press it to start and again to finish.
 
 ## Set up
 

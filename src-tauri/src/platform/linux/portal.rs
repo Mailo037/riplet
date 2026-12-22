@@ -41,6 +41,7 @@ pub fn listen() -> Result<(), String> {
         while let Some(wanted) = keys::wanted() {
             if let Err(error) = block_on(serve(&portal, &wanted)) {
                 eprintln!("Global shortcut: {error}");
+                super::set_shortcut_works(false);
                 while keys::wanted().as_ref() == Some(&wanted) {
                     std::thread::sleep(Duration::from_secs(1));
                 }
@@ -93,10 +94,15 @@ async fn serve(portal: &GlobalShortcuts, wanted: &keys::Wanted) -> ashpd::Result
     }
     let mut pressed = Box::pin(portal.receive_activated().await?);
     let mut released = Box::pin(portal.receive_deactivated().await?);
-    portal
+    let bound = portal
         .bind_shortcuts(&session, &list, None, Default::default())
         .await?
         .response()?;
+    // KDE Plasma 5 agrees, but registers none.
+    if !bound.shortcuts().iter().any(|one| one.id() == "dictate") {
+        return Err(ashpd::Error::NoResponse);
+    }
+    super::set_shortcut_works(true);
     let mut hold: Option<Instant> = None;
     loop {
         let wait = hold.map_or(Duration::from_secs(1), |end| {

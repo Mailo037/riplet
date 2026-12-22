@@ -179,6 +179,11 @@ pub fn shortcut_works() -> bool {
 
 static LISTENING: AtomicBool = AtomicBool::new(true);
 
+/// The answer of a portal comes later, and can change with the shortcut in Settings.
+fn set_shortcut_works(works: bool) {
+    LISTENING.store(works, std::sync::atomic::Ordering::Release);
+}
+
 pub fn start_hook(sender: Sender<Action>) -> Result<(), String> {
     super::keys::listen(sender)?;
     let started = if wayland() {
@@ -186,7 +191,9 @@ pub fn start_hook(sender: Sender<Action>) -> Result<(), String> {
     } else {
         x11::listen()
     };
-    LISTENING.store(started.is_ok(), std::sync::atomic::Ordering::Release);
+    if started.is_err() {
+        set_shortcut_works(false);
+    }
     started
 }
 
