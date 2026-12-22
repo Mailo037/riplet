@@ -1,4 +1,5 @@
 mod audio;
+mod dock;
 mod downloader;
 mod inference;
 mod languages;
@@ -15,6 +16,7 @@ mod windows;
 mod workflow;
 
 use audio::Capture;
+use dock::Dock;
 use inference::{LlamaServer, NemoSpeech, SpeechEngine};
 use phase::Phase;
 use serde::Serialize;
@@ -78,8 +80,20 @@ struct DictationManager {
     overlay_over_fullscreen: AtomicBool,
     /// Width and height of the pill as it is drawn now.
     overlay_area: Mutex<(f64, f64)>,
+    overlay_dock: Mutex<Dock>,
+    overlay_dragging: AtomicBool,
 }
 impl DictationManager {
+    fn overlay_dock(&self) -> Dock {
+        self.overlay_dock
+            .lock()
+            .map(|dock| *dock)
+            .unwrap_or_default()
+    }
+    fn set_overlay_dock(&self, dock: Dock) -> Result<(), String> {
+        *self.overlay_dock.lock().map_err(|e| e.to_string())? = dock;
+        Ok(())
+    }
     fn publish(&self, app: &tauri::AppHandle) {
         if let Ok(snapshot) = self.snapshot.lock().map(|s| s.clone()) {
             windows::set_recording(matches!(snapshot.phase, Phase::Starting | Phase::Recording));
@@ -219,7 +233,8 @@ impl DictationManager {
         let manager = self.clone();
         let app = app.clone();
         std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(130));
+            // Short enough that the sound wave follows the voice.
+            std::thread::sleep(Duration::from_millis(50));
             if manager.generation.load(Ordering::Acquire) != generation {
                 break;
             }
@@ -790,6 +805,13 @@ fn save_settings(
     state
         .overlay_over_fullscreen
         .store(settings.overlay_over_fullscreen, Ordering::Relaxed);
+    let dock = Dock::parse(&settings.overlay_dock).unwrap_or_default();
+    if dock != state.overlay_dock() {
+        state.set_overlay_dock(dock)?;
+        if let Some(area) = windows::cursor_work_area() {
+            place_overlay(&app, area, dock);
+        }
+    }
     if previous.speech_model_path != settings.speech_model_path
         || previous.text_model_path != settings.text_model_path
         || previous.asr_binary != settings.asr_binary
@@ -930,32 +952,30 @@ fn list_models(
         .collect())
 }
 
-/// The pill grows inside a see-through window of one fixed size, so nothing jumps.
-/// Keep it big enough for the widest and highest pill in `src/Overlay.tsx`.
-const PILL_WINDOW: (f64, f64) = (440.0, 190.0);
-/// Space under the pill inside the window, and room around it for its small overshoot.
-const PILL_BOTTOM: f64 = 8.0;
-const PILL_ROOM: f64 = 8.0;
-
 /// Keep the pill on the pointer's display independently of the insertion target.
-fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32)) {
+fn place_overlay(app: &tauri::AppHandle, area: (i32, i32, i32, i32), dock: Dock) {
     let Some(window) = app.get_webview_window("overlay") else {
         return;
     };
     let _ = window.set_focusable(false);
-    let (width, height) = PILL_WINDOW;
     let (left, top, area_width, area_height) = area;
-    // Move first: another monitor can have another scale.
-    let _ = window.set_position(tauri::PhysicalPosition::new(
-        left + area_width / 2,
-        top + area_height / 2,
-    ));
-    let _ = window.set_size(tauri::LogicalSize::new(width, height));
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let _ = window.set_position(tauri::PhysicalPosition::new(
-        left + (area_width - (width * scale).round() as i32) / 2,
-        top + area_height - (height * scale).round() as i32,
-    ));
+    let target = |window: &tauri::WebviewWindow| {
+        dock.window_position(area, window.scale_factor().unwrap_or(1.0))
+    };
+    // After dragging it is already there. Moving it again would show.
+    let there = window
+        .outer_position()
+        .is_ok_and(|place| (place.x, place.y) == target(&window));
+    if !there {
+        // Move first: another monitor can have another scale.
+        let _ = window.set_position(tauri::PhysicalPosition::new(
+            left + (area_width - (dock::WINDOW.0 as i32)) / 2,
+            top + (area_height - (dock::WINDOW.1 as i32)) / 2,
+        ));
+        let _ = window.set_size(tauri::LogicalSize::new(dock::WINDOW.0, dock::WINDOW.1));
+        let (x, y) = target(&window);
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
     apply_overlay_area(app);
 }
 
@@ -966,21 +986,21 @@ fn apply_overlay_area(app: &tauri::AppHandle) {
         app.get_webview_window("overlay"),
         app.try_state::<Arc<DictationManager>>(),
     ) {
-        let (width, height) = manager
-            .overlay_area
-            .lock()
-            .map(|area| *area)
-            .unwrap_or((64.0, 24.0));
+        // While it is dragged the pill turns inside its window, so nothing may cut it off.
+        let (left, top, right, bottom) = if manager.overlay_dragging.load(Ordering::Acquire) {
+            (0.0, 0.0, dock::WINDOW.0, dock::WINDOW.1)
+        } else {
+            let size = manager
+                .overlay_area
+                .lock()
+                .map(|area| *area)
+                .unwrap_or((64.0, 24.0));
+            manager.overlay_dock().click_area(size)
+        };
         let scale = window.scale_factor().unwrap_or(1.0);
         let px = |value: f64| (value * scale).round() as i32;
         if let Ok(handle) = window.hwnd() {
-            windows::set_window_area(
-                handle.0 as isize,
-                px((PILL_WINDOW.0 - width) / 2.0 - PILL_ROOM),
-                px(PILL_WINDOW.1 - PILL_BOTTOM - height - PILL_ROOM),
-                px((PILL_WINDOW.0 + width) / 2.0 + PILL_ROOM),
-                px(PILL_WINDOW.1),
-            );
+            windows::set_window_area(handle.0 as isize, px(left), px(top), px(right), px(bottom));
         }
     }
     #[cfg(not(windows))]
@@ -998,10 +1018,106 @@ fn set_overlay_area(
         return Err("The pill size is not a number.".into());
     }
     *state.overlay_area.lock().map_err(|e| e.to_string())? = (
-        width.clamp(0.0, PILL_WINDOW.0),
-        height.clamp(0.0, PILL_WINDOW.1),
+        width.clamp(0.0, dock::WINDOW.0),
+        height.clamp(0.0, dock::WINDOW.1),
     );
     apply_overlay_area(&app);
+    Ok(())
+}
+
+/// Moves the pill with the pointer until the mouse button is released, then lets it glide to
+/// the closest edge or corner. Returns that place. The page draws the pill for its new place
+/// and then calls `settle_overlay`.
+#[tauri::command]
+async fn drag_overlay(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<String, String> {
+    let manager = state.inner().clone();
+    if manager.overlay_dragging.swap(true, Ordering::AcqRel) {
+        return Err("The pill is already moving.".into());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || follow_pointer(&app, &manager))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|result| result);
+    if result.is_err() {
+        state.overlay_dragging.store(false, Ordering::Release);
+    }
+    result.map(|dock| dock.name().to_string())
+}
+
+fn follow_pointer(app: &tauri::AppHandle, manager: &DictationManager) -> Result<Dock, String> {
+    const STEP: Duration = Duration::from_millis(8);
+    const GLIDE: f64 = 0.22;
+    let window = app
+        .get_webview_window("overlay")
+        .ok_or("The pill is not open.")?;
+    let handle = windows::window_handle(&window).ok_or("The pill is not open.")?;
+    apply_overlay_area(app);
+    let start = window.outer_position().map_err(|e| e.to_string())?;
+    let mut place = (f64::from(start.x), f64::from(start.y));
+    // The pill first glides under the pointer, wherever it was grabbed.
+    let mut offset: Option<(f64, f64)> = None;
+    let mut near = manager.overlay_dock();
+    while windows::primary_button_down() {
+        let (Some(pointer), Some(area)) = (windows::cursor_position(), windows::cursor_work_area())
+        else {
+            break;
+        };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let target = (
+            f64::from(pointer.0) - dock::WINDOW.0 / 2.0 * scale,
+            f64::from(pointer.1) - dock::WINDOW.1 / 2.0 * scale,
+        );
+        let gap = offset.get_or_insert((place.0 - target.0, place.1 - target.1));
+        *gap = (gap.0 * 0.82, gap.1 * 0.82);
+        place = (target.0 + gap.0, target.1 + gap.1);
+        windows::move_window(handle, place.0.round() as i32, place.1.round() as i32);
+        let closest = Dock::nearest(area, pointer);
+        if closest != near {
+            near = closest;
+            let _ = app.emit("overlay-near", near.name());
+        }
+        std::thread::sleep(STEP);
+    }
+    if let Some(area) = windows::cursor_work_area() {
+        let end = near.window_position(area, window.scale_factor().unwrap_or(1.0));
+        let begin = std::time::Instant::now();
+        loop {
+            let time = (begin.elapsed().as_secs_f64() / GLIDE).min(1.0);
+            let eased = 1.0 - (1.0 - time).powi(3);
+            windows::move_window(
+                handle,
+                (place.0 + (f64::from(end.0) - place.0) * eased).round() as i32,
+                (place.1 + (f64::from(end.1) - place.1) * eased).round() as i32,
+            );
+            if time >= 1.0 {
+                break;
+            }
+            std::thread::sleep(STEP);
+        }
+    }
+    let _guard = manager.settings_lock.lock().map_err(|e| e.to_string())?;
+    let mut settings = manager.storage.get_settings()?;
+    settings.overlay_dock = near.name().into();
+    manager.storage.save_settings(settings)?;
+    Ok(near)
+}
+
+/// The page draws the pill for the place it was dropped on. Only the pill takes clicks again.
+#[tauri::command]
+fn settle_overlay(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<DictationManager>>,
+) -> Result<(), String> {
+    state.overlay_dragging.store(false, Ordering::Release);
+    let dock = Dock::parse(&state.storage.get_settings()?.overlay_dock).unwrap_or_default();
+    state.set_overlay_dock(dock)?;
+    if let Some(area) = windows::cursor_work_area() {
+        place_overlay(&app, area, dock);
+    }
+    let _ = app.emit("settings-changed", ());
     Ok(())
 }
 
@@ -1021,8 +1137,8 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
             Phase::Idle | Phase::Completed | Phase::Cancelled | Phase::Error
         );
         if let Some(area) = windows::cursor_work_area() {
-            if previous_area != Some(area) {
-                place_overlay(&app, area);
+            if previous_area != Some(area) && !manager.overlay_dragging.load(Ordering::Acquire) {
+                place_overlay(&app, area, manager.overlay_dock());
                 previous_area = Some(area);
             }
         }
@@ -1066,9 +1182,11 @@ async fn translate_dictation_here(
     // Keep the app in front as the insertion target, while starting the translation task directly.
     let target = windows::foreground_window();
     let manager = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || manager.handle(&app, windows::Action::Translate(target)))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        manager.handle(&app, windows::Action::Translate(target))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1348,6 +1466,8 @@ pub fn run() {
                 download_in_progress: Mutex::new(false),
                 overlay_over_fullscreen: AtomicBool::new(settings.overlay_over_fullscreen),
                 overlay_area: Mutex::new((64.0, 24.0)),
+                overlay_dock: Mutex::new(Dock::parse(&settings.overlay_dock).unwrap_or_default()),
+                overlay_dragging: AtomicBool::new(false),
             });
             app.manage(manager.clone());
             // The windows ask for data as soon as they load, so they open only now.
@@ -1422,6 +1542,8 @@ pub fn run() {
             retranscribe,
             cancel_dictation,
             set_overlay_area,
+            drag_overlay,
+            settle_overlay,
             list_recoverable_recordings,
             retry_recording,
             copy_text,

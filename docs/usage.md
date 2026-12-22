@@ -14,7 +14,7 @@ In **Settings → Recording**, choose a microphone and language. **Auto-detect**
 - **Hold to talk** records until you release the shortcut.
 - **Tap or hold** accepts both. A press of at least 300 milliseconds counts as a hold.
 
-Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
+Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. Hold the small bar and drag it to any edge or corner of the screen; it stays there and stands upright on the left and right. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
 
 ## Write and insert text
 

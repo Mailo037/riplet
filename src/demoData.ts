@@ -12,6 +12,7 @@ export const demoSettings: Settings = {
   llama_binary: 'llama-server',
   overlay_preview: true,
   compact_overlay: false,
+  overlay_dock: 'bottom',
   overlay_over_fullscreen: false,
   shortcut_mode: 'hybrid',
   paste_method: 'direct',

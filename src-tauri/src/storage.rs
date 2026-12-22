@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 pub struct Preferences {
     pub overlay_preview: bool,
     pub compact_overlay: bool,
+    /// Edge or corner of the screen, see `dock.rs`.
+    pub overlay_dock: String,
     pub shortcut_mode: String,
     pub paste_method: String,
     pub fast_mode: bool,
@@ -31,6 +33,7 @@ impl Default for Preferences {
         Self {
             overlay_preview: true,
             compact_overlay: false,
+            overlay_dock: "bottom".into(),
             shortcut_mode: "hybrid".into(),
             paste_method: "direct".into(),
             fast_mode: false,
@@ -65,6 +68,7 @@ impl Preferences {
         if !matches!(self.shortcut_mode.as_str(), "hold" | "toggle" | "hybrid")
             || !matches!(self.paste_method.as_str(), "direct" | "clipboard")
             || !matches!(self.translation.as_str(), "off" | "en" | "de")
+            || crate::dock::Dock::parse(&self.overlay_dock).is_none()
             || !matches!(self.warm_minutes, 0 | 2 | 5 | 10)
             || [self.history_days, self.audio_days]
                 .iter()
@@ -777,6 +781,8 @@ mod tests {
         let mut s = db.get_settings().unwrap();
         assert_eq!(s.preferences, Preferences::default());
         assert!(s.overlay_preview && !s.compact_overlay);
+        assert_eq!(s.overlay_dock, "bottom");
+        s.overlay_dock = "left".into();
         s.overlay_preview = false;
         s.compact_overlay = true;
         assert_eq!(s.language, "de-DE");
