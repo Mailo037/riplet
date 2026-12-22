@@ -28,7 +28,7 @@ pub struct CatalogModel {
 
 pub const DEFAULT_SPEECH_MODEL_ID: &str = "nemotron-3.5-asr-0.6b";
 pub const DEFAULT_TEXT_MODEL_ID: &str = "qwen3.5-0.8b";
-pub const WHISPER_MODEL_ID: &str = "whisper-large-v3-turbo";
+pub const WHISPER_MODEL_ID: &str = "fluister-turbo";
 
 pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
@@ -85,12 +85,12 @@ pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
         id: WHISPER_MODEL_ID,
         kind: "whisper",
-        label: "Whisper large v3 turbo",
-        detail: "Extra speech languages",
-        file: "ggml-large-v3-turbo-q5_0.bin",
-        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+        label: "Fluister turbo",
+        detail: "Afrikaans speech recognition",
+        file: "ggml-fluister-turbo-q5_0.bin",
+        url: "https://github.com/Mailo037/riplet/releases/download/afrikaans-1/ggml-fluister-turbo-q5_0.bin",
         size: 574_041_195,
-        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        sha256: "caebedd02f739bb334cfb40f19b5a2cbd5435782ac6e8075bf7114416437d7e3",
     },
 ];
 
@@ -288,9 +288,12 @@ mod tests {
         assert!(catalog_model("speech", Some("qwen3.5-2b")).is_err());
         assert!(catalog_model("text", Some("../evil")).is_err());
         for model in CATALOG {
-            assert!(
-                model.url.starts_with("https://huggingface.co/") && model.url.ends_with(model.file)
-            );
+            let source = if model.kind == "whisper" {
+                "https://github.com/Mailo037/riplet/releases/download/"
+            } else {
+                "https://huggingface.co/"
+            };
+            assert!(model.url.starts_with(source) && model.url.ends_with(model.file));
             assert_eq!(model.sha256.len(), 64);
         }
     }

@@ -12,14 +12,14 @@ use crate::audio::{self, AudioFeed};
 use crate::downloader::{self, ModelKind, ModelSpec};
 use crate::{inference, languages, model_config};
 
-const VERSION: &str = "1.9.2";
+const VERSION: &str = "1.9.2-riplet1";
 const BINARY: &str = "whisper-cli.exe";
-/// The official Windows build, pinned like the other engines.
+/// Built by `.github/workflows/afrikaans.yml` with graphics card support.
 const ENGINE: ModelSpec = ModelSpec {
-    name: "whisper-bin-x64.zip",
-    url: "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip",
-    size: 8_194_445,
-    sha256: "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a",
+    name: "whisper-vulkan-x64.zip",
+    url: "https://github.com/Mailo037/riplet/releases/download/afrikaans-1/whisper-vulkan-x64.zip",
+    size: 19_610_648,
+    sha256: "c69886f3b6d393e3d173ecec91a5b30e571506444cb24ad29a8a5735482713df",
 };
 
 struct Installed {
@@ -102,9 +102,9 @@ fn self_test(directory: &Path, cancelled: &AtomicBool) -> Result<(), String> {
     command.arg("--help").current_dir(directory);
     match inference::execute(&mut command, cancelled) {
         // The help can go to the error stream, which leaves the output empty.
-        Err(error) if error == inference::FAILED || error.starts_with("Could not start") => Err(
-            "The extra speech engine did not start. Install the Microsoft Visual C++ Redistributable (x64) and try again.".into(),
-        ),
+        Err(error) if error == inference::FAILED || error.starts_with("Could not start") => {
+            Err("The extra speech engine did not start on this PC.".into())
+        }
         Err(error) if error == "Cancelled" => Err(error),
         _ => Ok(()),
     }

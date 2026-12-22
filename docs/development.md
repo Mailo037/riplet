@@ -28,7 +28,7 @@ Run the debug executable with `--diagnostics` to inspect the local setup without
 
 Pull requests build the frontend and run the Rust tests on a [GitHub Windows runner](../.github/workflows/test.yml).
 
-Languages marked `extra` in `src/languages.ts` use Whisper through `src-tauri/src/whisper.rs` instead of the main speech engine. Its engine and model are pinned there and in `model_config.rs`. The Windows workflow transcribes a real Afrikaans clip with them.
+Languages marked `extra` in `src/languages.ts` use Whisper through `src-tauri/src/whisper.rs` instead of the main speech engine. Its engine and model are pinned there and in `model_config.rs`. `.github/workflows/afrikaans.yml` builds both and publishes them as a prerelease when an `afrikaans-*` tag is created. Never mark that release as latest, because the updater reads the latest one. The Windows workflow transcribes a real Afrikaans clip with them.
 
 For the optional streaming and cleanup test, set `RIPLET_TEST_AUDIO` to a German WAV containing the words “Anna” and “Donnerstag”. Install the recommended models first. In a configured MSVC shell run `cargo test --manifest-path src-tauri/Cargo.toml --lib german_dictation_with_real_engines -- --ignored --nocapture`. Set `RIPLET_TEST_LIVE=1` to feed the WAV in real time and measure the delay between the last frame and the corrected text. The test prints both transcripts, so use a non-sensitive sample.
 

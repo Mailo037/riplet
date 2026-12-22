@@ -43,8 +43,8 @@ jobs:
         run: |
           $dir = "$env:RUNNER_TEMP/whisper"
           New-Item -ItemType Directory $dir | Out-Null
-          curl.exe -sSfL --retry 3 -o "$dir/whisper-bin-x64.zip" https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip
-          curl.exe -sSfL --retry 3 -o "$dir/ggml-large-v3-turbo-q5_0.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+          curl.exe -sSfL --retry 3 -o "$dir/whisper-vulkan-x64.zip" https://github.com/Mailo037/riplet/releases/download/afrikaans-1/whisper-vulkan-x64.zip
+          curl.exe -sSfL --retry 3 -o "$dir/ggml-fluister-turbo-q5_0.bin" https://github.com/Mailo037/riplet/releases/download/afrikaans-1/ggml-fluister-turbo-q5_0.bin
           curl.exe -sSfL --retry 3 -r 0-3000000 -o "$dir/clips.tar.gz" https://huggingface.co/datasets/google/fleurs/resolve/main/data/af_za/audio/dev.tar.gz
           # The archive is cut off on purpose, so tar reports an error after the first clips.
           tar -xzf "$dir/clips.tar.gz" -C $dir 2>$null
