@@ -34,6 +34,9 @@ Shared values live in `src/tokens.css`. Use the 4, 8, 12, 16, 24 and 32 px spaci
 
 Build pages from these. If something is missing, add a prop, not a copy.
 
+## Drawn Insights
+Insights is drawn, not photographed. Every day is a tree, and streak, time of day, tidied words, frequent words and languages each have a small nature drawing. A drawing always shows a measured number and has its words beside it or in a tooltip. Shapes live in `src/ui/Nature.tsx`, colours for light and dark in `insights.css`. Orange marks today and the strongest value. Movement stays slow and uses only transform and opacity.
+
 ## Exceptions
 - The small bar above the taskbar is a real pill (22 px corners, round buttons). It rests as five dots, grows with the spoken text up to 4 lines and bounces a little. It is always dark and has a thin line, so it can be seen on any app. Live text is italic.
 - The app icon has a soft fade. Feature photos fade behind text for contrast. Show at most one photo per page and hide it while editing the dictionary.
