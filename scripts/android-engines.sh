@@ -45,10 +45,13 @@ cmake --build "$WORK/$ABI/sentencepiece-build" --target sentencepiece-static
 install -D -m 0644 "$WORK/$ABI/sentencepiece-build/src/libsentencepiece.a" "$DEPENDENCIES/lib/libsentencepiece.a"
 install -D -m 0644 "$WORK/sentencepiece/src/sentencepiece_processor.h" "$DEPENDENCIES/include/sentencepiece_processor.h"
 
+# The program and its library both contain ggml. Each has to use its own copy, because Android stops
+# a program that cleans up the same lock twice.
 cmake -S "$SOURCE" -B "$WORK/$ABI/engine" "${ANDROID[@]}" "${CPU[@]}" \
   -DNEMO_SPEECH_DEPENDENCY_PREFIX="$WORK/$ABI" -DBUILD_SHARED_LIBS=OFF -DNEMO_SPEECH_GGML_PATCHED=ON \
   -DNEMO_SPEECH_BUILD_TTS=OFF -DNEMO_SPEECH_BUILD_HTTP=ON -DNEMO_SPEECH_BUILD_MIC_CAPTURE=OFF \
-  -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -llog"
+  -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+  "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -llog -Wl,-Bsymbolic-non-weak"
 cmake --build "$WORK/$ABI/engine" --target nemo-speech
 
 STRIP="$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip)"
