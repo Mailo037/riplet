@@ -11,6 +11,7 @@ const shapes = {
   chart: <path d="M5 19v-6M12 19V5M19 19v-9" />,
   book: <path d="M12 6.5v13M3 4.5h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v13h-6a3 3 0 0 0-3 2 3 3 0 0 0-3-2H3z" />,
   note: <path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9l-6 7H7a2 2 0 0 1-2-2zM13 21v-5a2 2 0 0 1 2-2h4M9 8h6M9 12h2" />,
+  popout: <path d="M14 4h6v6M20 4l-8.5 8.5M18 14.5V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3h2.5" />,
   sliders: <path d="M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0ZM6 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z" />,
   search: <path d="M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0ZM20 20l-4-4" />,
   copy: <><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1" /></>,

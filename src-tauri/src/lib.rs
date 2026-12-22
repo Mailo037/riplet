@@ -7,6 +7,7 @@ mod process;
 mod prompt;
 mod retention;
 mod runtime;
+mod scratchpad;
 mod storage;
 mod streaming;
 mod windows;
@@ -1105,25 +1106,46 @@ fn get_note(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Result<S
 
 #[tauri::command]
 fn save_note(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<DictationManager>>,
     id: Option<i64>,
     content: String,
 ) -> Result<i64, String> {
-    state.storage.save_note(id, &content)
+    let id = state.storage.save_note(id, &content)?;
+    scratchpad::changed(&window, None);
+    Ok(id)
 }
 
 #[tauri::command]
-fn delete_note(state: tauri::State<'_, Arc<DictationManager>>, id: i64) -> Result<(), String> {
-    state.storage.delete_note(id)
+fn pin_note(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+    pinned: bool,
+) -> Result<(), String> {
+    state.storage.pin_note(id, pinned)?;
+    scratchpad::changed(&window, None);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_note(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<DictationManager>>,
+    id: i64,
+) -> Result<(), String> {
+    state.storage.delete_note(id)?;
+    scratchpad::changed(&window, Some(id));
+    Ok(())
 }
 
 #[tauri::command]
 async fn rewrite_text(
     state: tauri::State<'_, Arc<DictationManager>>,
     text: String,
-    translate: bool,
+    language: Option<String>,
 ) -> Result<String, String> {
-    workflow::rewrite_text(state, text, translate).await
+    workflow::rewrite_text(state, text, language).await
 }
 
 #[tauri::command]
@@ -1157,30 +1179,29 @@ fn create_window(
 
 #[tauri::command]
 async fn open_scratchpad(app: tauri::AppHandle) -> Result<(), String> {
-    // WebView2 creation must run outside the Windows event handler. Serialize double clicks.
-    tauri::async_runtime::spawn_blocking(move || {
-        static OPEN: Mutex<()> = Mutex::new(());
-        let _guard = OPEN.lock().map_err(|e| e.to_string())?;
-        let window = match app.get_webview_window("scratchpad") {
-            Some(window) => window,
-            None => {
-                let config = app
-                    .config()
-                    .app
-                    .windows
-                    .iter()
-                    .find(|config| config.label == "scratchpad")
-                    .ok_or("The scratchpad window is unavailable.")?;
-                create_window(&app, config).map_err(|e| e.to_string())?
-            }
-        };
-        let _ = window.unminimize();
-        windows::set_webview_suspended(&window, false);
-        window.show().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    // WebView2 creation must run outside the Windows event handler.
+    tauri::async_runtime::spawn_blocking(move || scratchpad::open_first(&app))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// One more Scratchpad window, with a note or a blank sheet.
+#[tauri::command]
+async fn open_note_window(window: tauri::WebviewWindow, note: Option<i64>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || scratchpad::open_another(&window, note))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// The note this window was opened for.
+#[tauri::command]
+fn window_note(window: tauri::WebviewWindow) -> Option<i64> {
+    scratchpad::claimed(window.label())
+}
+
+#[tauri::command]
+async fn claim_note(window: tauri::WebviewWindow, id: Option<i64>, focus: bool) -> bool {
+    scratchpad::claim(&window, id, focus)
 }
 
 fn recordings_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -1271,30 +1292,38 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Focused(true))
-                && (window.label() == "main" || window.label() == "scratchpad")
+                && (window.label() == "main" || scratchpad::is_scratchpad(window.label()))
             {
                 if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
                     windows::set_webview_suspended(&webview, false);
                 }
             } else if matches!(event, tauri::WindowEvent::Focused(false))
-                && (window.label() == "main" || window.label() == "scratchpad")
+                && (window.label() == "main" || scratchpad::is_scratchpad(window.label()))
                 && window.is_minimized().unwrap_or(false)
             {
                 windows::set_window_webview_suspended(window, true);
             }
             if matches!(event, tauri::WindowEvent::Resized(_))
-                && (window.label() == "main" || window.label() == "scratchpad")
+                && (window.label() == "main" || scratchpad::is_scratchpad(window.label()))
                 && window.is_minimized().unwrap_or(false)
             {
                 windows::set_window_webview_suspended(window, true);
             }
-            // The scratchpad keeps its contents: closing only hides it until it is reopened.
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                scratchpad::forget(window.label());
+            }
+            // The first Scratchpad keeps its contents: closing only hides it until it is reopened.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "scratchpad" || (cfg!(windows) && window.label() == "main") {
+                if scratchpad::is_first(window.label())
+                    || (cfg!(windows) && window.label() == "main")
+                {
                     // Riplet stays available from the tray so the global shortcut keeps working.
                     api.prevent_close();
                     let _ = window.hide();
                     windows::set_window_webview_suspended(window, true);
+                } else if scratchpad::is_scratchpad(window.label()) {
+                    // It may be minimized and asleep, but it has to save before it ends.
+                    windows::set_window_webview_suspended(window, false);
                 }
             }
         })
@@ -1428,10 +1457,14 @@ pub fn run() {
             list_notes,
             get_note,
             save_note,
+            pin_note,
             delete_note,
             rewrite_text,
             cancel_rewrite,
             open_scratchpad,
+            open_note_window,
+            window_note,
+            claim_note,
             reprocess_history,
             list_dictionary,
             upsert_dictionary,

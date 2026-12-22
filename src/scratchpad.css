@@ -76,9 +76,23 @@
 .pad-notes .field { background: var(--glass); }
 .pad-notes .field:focus { box-shadow: none; background: color-mix(in srgb, var(--ink) 16%, transparent); }
 .pad-notes nav { flex: 1; min-height: 0; overflow: hidden auto; padding-bottom: var(--s4); }
-.pad-notes nav button { width: 100%; display: grid; gap: 1px; padding: var(--s2) var(--s3); border-radius: var(--radius); text-align: left; transition: background var(--quick); }
-.pad-notes nav button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.pad-notes nav [aria-current] { background: var(--glass); }
+.pad-row { position: relative; border-radius: var(--radius); transition: background var(--quick); }
+.pad-row:hover, .pad-row:has(:focus-visible) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.pad-row[aria-current] { background: var(--glass); }
+.pad-row > button { width: 100%; display: grid; gap: 1px; padding: var(--s2) var(--s3); border-radius: inherit; text-align: left; }
+/* What can be done with a note shows on its row. The pin stays while it is set. */
+.pad-row-actions { position: absolute; inset: 0 var(--s1) 0 auto; display: flex; align-items: center; pointer-events: none; }
+.pad-row-actions .button { width: 30px; height: 30px; opacity: 0; color: var(--ink-2); transition: opacity var(--quick), background var(--quick), color var(--quick); }
+.pad-row-actions .button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+.pad-row:is(:hover, :has(:focus-visible)) .pad-row-actions { pointer-events: auto; }
+.pad-row:is(:hover, :has(:focus-visible)) .pad-row-actions .button { opacity: 1; }
+.pad-row.pinned .pad-row-pin { opacity: 1; color: var(--accent); }
+.pad-row.pinned > button { padding-right: 40px; }
+.pad-row:is(:hover, :has(:focus-visible)) > button { padding-right: 100px; }
+@media (hover: none) {
+  .pad-row-actions, .pad-row-actions .button { opacity: 1; pointer-events: auto; }
+  .pad-row > button { padding-right: 100px; }
+}
 .pad-notes nav span { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .pad-notes nav small, .pad-notes nav p { font-size: var(--small); color: var(--ink-3); }
 .pad-notes nav p { padding: var(--s2) var(--s3); }
@@ -88,8 +102,12 @@
   .pad-notes { width: min(100%, 440px); }
   .pad.listing .pad-page { opacity: 0; }
   .pad.listing .pad-hint { opacity: 0; filter: blur(16px); }
-  .pad-foot { transition: opacity var(--calm) ease-out; }
-  .pad.listing .pad-foot { opacity: 0; }
+  /* A message stays, so a deleted note can be brought back from the list. */
+  .pad.listing .pad-foot { z-index: 3; }
+  .pad.listing .pad-dock, .pad.listing .pad-note:has(> .pad-ai) { opacity: 0; visibility: hidden; }
+  .pad.listing .pad-foot .reveal { transform: translateY(calc(var(--dock) + var(--s4))); }
+  .pad.listing .pad-notes nav { padding-bottom: 72px; }
+  .pad-foot > .reveal { transition-property: grid-template-rows, margin, opacity, visibility, transform; }
 }
 
 .pad-foot { contain: layout; position: absolute; inset: auto var(--s4) var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; pointer-events: none; }
@@ -99,14 +117,17 @@
 .pad-note > span { flex: 1; min-width: 0; max-height: 6em; overflow-y: auto; overflow-wrap: anywhere; line-height: 1.4; }
 .pad-note .button:not(.icon-button) { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .pad-note:has(> .pad-ai) { width: fit-content; min-height: 0; margin-inline: auto; padding: var(--s1); }
-.pad-ai { display: flex; gap: var(--s1); }
+.pad-ai, .pad-translate { display: flex; gap: var(--s1); }
+.pad-translate { gap: 0; }
+.pad-translate .button:first-child { padding-right: var(--s2); }
+.pad-translate .icon-button { width: 32px; }
 .pad-ai .button.button { border-radius: var(--radius-in); background: none; }
 .pad-ai .button.button:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .pad-learn small { display: block; font-size: var(--small); color: var(--ink-3); }
 .pad-learn svg { display: inline-block; vertical-align: -2px; color: var(--ink-3); }
 
 /* One bar for everything. Only its widths change, so the buttons slide instead of jumping. */
-.pad-dock { display: flex; padding: var(--s1); border-radius: var(--radius); background: var(--glass); transition: background var(--calm); }
+.pad-dock { display: flex; padding: var(--s1); border-radius: var(--radius); background: var(--glass); transition: background var(--calm), opacity var(--calm) ease-out, visibility var(--calm); }
 /* A button on its own needs no bar behind it. */
 .pad-dock.alone { background: transparent; }
 .pad-dock.alone .pad-mic { border-radius: var(--radius); }

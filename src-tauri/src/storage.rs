@@ -145,6 +145,7 @@ pub struct Note {
     /// The first line with text.
     pub title: String,
     pub updated_at: String,
+    pub pinned: bool,
 }
 
 pub struct Storage {
@@ -226,7 +227,8 @@ impl Storage {
             CREATE TABLE IF NOT EXISTS notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 content TEXT NOT NULL,
-                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                pinned INTEGER NOT NULL DEFAULT 0
             );",
             )
             .map_err(|error| format!("Cannot initialize local database: {error}"))?;
@@ -286,6 +288,19 @@ impl Storage {
         if !has_audio_column {
             connection
                 .execute("ALTER TABLE history ADD COLUMN audio_file TEXT", [])
+                .map_err(|error| format!("Cannot upgrade local database: {error}"))?;
+        }
+        // Early test builds had notes that could not be pinned.
+        let has_pinned_column = connection
+            .prepare("SELECT 1 FROM pragma_table_info('notes') WHERE name = 'pinned'")
+            .and_then(|mut statement| statement.exists([]))
+            .map_err(|error| format!("Cannot inspect local database: {error}"))?;
+        if !has_pinned_column {
+            connection
+                .execute(
+                    "ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+                    [],
+                )
                 .map_err(|error| format!("Cannot upgrade local database: {error}"))?;
         }
         Ok(Self {
@@ -650,21 +665,29 @@ impl Storage {
         Ok(audio)
     }
 
-    /// Newest first. Blank notes stay hidden and disappear at the next start.
+    /// Pinned notes first, then the newest. Blank notes stay hidden and disappear at the next start.
     pub fn list_notes(&self, query: &str) -> Result<Vec<Note>, String> {
         let query = query.trim().to_lowercase();
         let connection = self.connection()?;
         let mut statement = connection
-            .prepare("SELECT id, content, updated_at FROM notes ORDER BY updated_at DESC, id DESC")
+            .prepare(
+                "SELECT id, content, updated_at, pinned FROM notes
+                 ORDER BY pinned DESC, updated_at DESC, id DESC",
+            )
             .map_err(|error| error.to_string())?;
         let rows = statement
             .query_map([], |row| {
-                Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?))
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                ))
             })
             .map_err(|error| error.to_string())?;
         let mut notes = Vec::new();
         for row in rows {
-            let (id, content, updated_at) = row.map_err(|error| error.to_string())?;
+            let (id, content, updated_at, pinned) = row.map_err(|error| error.to_string())?;
             let Some(title) = content.lines().map(str::trim).find(|line| !line.is_empty()) else {
                 continue;
             };
@@ -673,6 +696,7 @@ impl Storage {
                     id,
                     title: title.chars().take(120).collect(),
                     updated_at,
+                    pinned,
                 });
             }
         }
@@ -706,6 +730,16 @@ impl Storage {
             )
             .map_err(|error| error.to_string())?;
         Ok(id.unwrap_or_else(|| connection.last_insert_rowid()))
+    }
+
+    pub fn pin_note(&self, id: i64, pinned: bool) -> Result<(), String> {
+        self.connection()?
+            .execute(
+                "UPDATE notes SET pinned = ?2 WHERE id = ?1",
+                params![id, pinned],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
     }
 
     pub fn delete_note(&self, id: i64) -> Result<(), String> {
@@ -1015,5 +1049,26 @@ mod tests {
         assert!(storage.get_note(trip).is_err());
         assert_eq!(storage.save_note(Some(trip), "Neu").unwrap(), trip);
         assert_eq!(storage.get_note(trip).unwrap(), "Neu");
+    }
+
+    #[test]
+    fn a_pinned_note_stays_on_top_until_it_is_let_go() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&directory.path().join("notes.sqlite")).unwrap();
+        let old = storage.save_note(None, "Old").unwrap();
+        let new = storage.save_note(None, "New").unwrap();
+        let order = || {
+            let notes = storage.list_notes("").unwrap();
+            notes.iter().map(|n| (n.id, n.pinned)).collect::<Vec<_>>()
+        };
+        storage.pin_note(old, true).unwrap();
+        storage.save_note(Some(new), "Newer").unwrap();
+        assert_eq!(order(), [(old, true), (new, false)]);
+        // Writing in a pinned note keeps it pinned.
+        storage.save_note(Some(old), "Old, but longer").unwrap();
+        assert_eq!(order(), [(old, true), (new, false)]);
+        storage.pin_note(old, false).unwrap();
+        storage.save_note(Some(new), "Newest").unwrap();
+        assert!(order().iter().all(|(_, pinned)| !pinned));
     }
 }

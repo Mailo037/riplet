@@ -8,6 +8,8 @@ import { phaseDetails } from './phase';
 import { Titlebar } from './Titlebar';
 import { Button, IconButton, loudness, Reveal } from './ui/base';
 import { Icon } from './ui/Icon';
+import { saveLanguage, savedLanguage, translationLanguages } from './translationLanguages';
+import { useLayers } from './ui/layers';
 import { useNotes } from './useNotes';
 import './scratchpad.css';
 
@@ -63,9 +65,7 @@ export function Scratchpad() {
   const dictation = useDictation();
   const { snapshot, busy } = dictation;
   const { mode, label } = phaseDetails(snapshot);
-  const recording = mode === 'recording';
-  const working = mode === 'processing';
-  const active = recording || working;
+  const active = mode === 'recording' || mode === 'processing';
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const store = useNotes(setError);
@@ -76,13 +76,17 @@ export function Scratchpad() {
   const [starting, setStarting] = useState(false);
   const [suggestion, setSuggestion] = useState<Correction | null>(null);
   const [adding, setAdding] = useState(false);
-  // Only a dictation that began in this window shows its words and problems here.
+  // A dictation shows only in the window it began in. The others stay as they are.
   const [own, setOwn] = useState(false);
+  const recording = own && mode === 'recording';
+  const working = own && mode === 'processing';
   const [range, setRange] = useState<Range>([0, 0]);
   const [landed, setLanded] = useState<Range | null>(null);
   const [rewrite, setRewrite] = useState<{ range: Range; label: string } | null>(null);
   const [message, setMessage] = useState<{ text: string; undo?: () => void } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [picked, setPicked] = useState(savedLanguage);
+  const { openMenu } = useLayers();
   const notes = useRef<HTMLTextAreaElement>(null);
   const learn = useRef(false);
   const before = useRef<string | null>(null);
@@ -207,7 +211,7 @@ export function Scratchpad() {
     return () => window.clearTimeout(done);
   }, [message]);
 
-  const locked = active || !!rewrite || text === null;
+  const locked = recording || working || !!rewrite || text === null;
 
   async function start() {
     setError(null);
@@ -252,14 +256,28 @@ export function Scratchpad() {
     notes.current?.focus();
   }
 
-  function remove() {
-    fresh();
-    const restore = store.remove(content);
-    setMessage({ text: 'Deleted', undo: restore });
-    notes.current?.focus();
+  function remove(id: number | null) {
+    if (locked) return;
+    if (id === store.open.id) fresh();
+    setMessage({ text: 'Deleted', undo: store.remove(id) });
+    if (!panel) notes.current?.focus();
   }
 
-  async function improve(translate: boolean) {
+  // A second window, with a note or a blank sheet.
+  async function open(id: number | null) {
+    setPanel(false);
+    try { await flush(); await api.openNoteWindow(id); }
+    catch (cause) { setError(errorMessage(cause)); }
+  }
+
+  function pickLanguage(button: HTMLElement) {
+    openMenu(translationLanguages.map((item) => ({
+      ...item, checked: item.label === language,
+      run: () => { saveLanguage(item.label); setPicked(item.label); void improve(item.label); },
+    })), button.getBoundingClientRect());
+  }
+
+  async function improve(into: string | null) {
     const field = notes.current;
     if (!field || locked) return;
     const old = field.value;
@@ -270,13 +288,13 @@ export function Scratchpad() {
     setDismissed(null);
     setMessage(null);
     resetCorrection();
-    setRewrite({ range: part, label: translate ? 'Translating' : 'Improving' });
+    setRewrite({ range: part, label: into ? 'Translating' : 'Improving' });
     try {
-      const result = await api.rewriteText(selected, translate);
+      const result = await api.rewriteText(selected, into);
       if (notes.current?.value !== old) throw new Error('The text changed meanwhile. Try again.');
       if (result === selected) setMessage({ text: 'Nothing to change' });
       else if (!place(result, part)) throw new Error('The new text is too long.');
-      else setMessage({ text: translate ? 'Translated' : 'Improved', undo: () => update(old) });
+      else setMessage({ text: into ? 'Translated' : 'Improved', undo: () => update(old) });
     } catch (cause) {
       const reason = errorMessage(cause);
       if (reason !== 'Cancelled') setError(reason);
@@ -304,12 +322,13 @@ export function Scratchpad() {
     };
   }, []);
 
-  const shortcuts = useRef<{ create: () => void; find: () => void }>(null);
-  shortcuts.current = { create, find: () => setPanel(true) };
+  const shortcuts = useRef<{ create: () => void; find: () => void; open: () => void }>(null);
+  shortcuts.current = { create, find: () => setPanel(true), open: () => void open(null) };
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
-      const run = { n: shortcuts.current?.create, f: shortcuts.current?.find }[event.key.toLowerCase()];
+      if (!event.ctrlKey || event.altKey || event.metaKey) return;
+      const key = event.key.toLowerCase();
+      const run = event.shiftKey ? key === 'n' && shortcuts.current?.open : { n: shortcuts.current?.create, f: shortcuts.current?.find }[key];
       if (run) { event.preventDefault(); run(); }
     };
     window.addEventListener('keydown', press, true);
@@ -325,17 +344,23 @@ export function Scratchpad() {
   const spoken = live ? fit(words, content.slice(0, from), content.slice(to)) : drawn ? content.slice(from, to) : '';
   const empty = !content && !live;
   // An empty sheet is dark in both themes, because the text lies on the sharp photo.
-  const blank = empty && !panel;
+  // A note that is still loading does not count as empty, or the photo would flash up behind it.
+  const blank = empty && !panel && (text !== null || !desktopAvailable);
   useLayoutEffect(() => { if (live) caret.current?.scrollIntoView({ block: 'nearest' }); }, [spoken, live]);
 
-  const controls = own && recording;
+  // Several windows need names in the taskbar.
+  const title = content.trimStart().split('\n', 1)[0].slice(0, 60).trim() || 'Riplet scratchpad';
+  useEffect(() => { if (desktopAvailable) getCurrentWindow().setTitle(title).catch(() => { /* Only a name. */ }); }, [title]);
+
+  const controls = recording;
   const idle = !locked && !!content;
-  const step = rewrite?.label ?? (active ? label : null);
+  const step = rewrite?.label ?? (recording || working ? label : null);
   const busyNow = working || !!rewrite;
   const problem = saveError || error || dictation.error || (own && snapshot?.error) || null;
   // Pressing a button must not take the selection away.
   const keep = (event: MouseEvent) => event.preventDefault();
-  const language = settings?.translation === 'de' ? 'German' : settings?.translation === 'en' ? 'English' : null;
+  // Translation is offered once it is on in Settings. The language can be another one here.
+  const language = !settings || settings.translation === 'off' ? null : picked ?? (settings.translation === 'de' ? 'German' : 'English');
 
   const note = problem && problem !== dismissed ? <>
     <span role="alert">{problem}</span>
@@ -343,8 +368,11 @@ export function Scratchpad() {
   </> : snapshot?.review ? <span>Finish the open dictation in Riplet first.</span>
   : selected && !rewrite && selected.length > rewriteLimit ? <span>Select less text to improve it.</span>
   : selected && !rewrite ? <div className="pad-ai">
-    <Button onMouseDown={keep} onClick={() => void improve(false)}>Improve</Button>
-    {language && <Button onMouseDown={keep} onClick={() => void improve(true)}>To {language}</Button>}
+    <Button onMouseDown={keep} onClick={() => void improve(null)}>Improve</Button>
+    {language && <div className="pad-translate">
+      <Button onMouseDown={keep} onClick={() => void improve(language)}>To {language}</Button>
+      <IconButton icon="chevron" label="Other language" aria-haspopup="menu" onMouseDown={keep} onClick={(event) => pickLanguage(event.currentTarget)} />
+    </div>}
   </div>
   : message ? <><span role="status">{message.text}</span>{message.undo && <Button onClick={() => { message.undo?.(); setMessage(null); notes.current?.focus(); }}>Undo</Button>}</>
   : suggestion ? <>
@@ -379,18 +407,19 @@ export function Scratchpad() {
           onMouseDown={keep} onClick={() => void (controls ? dictation.pause() : copy())} />
         <button type="button" className={`button main pad-mic ${recording ? 'recording' : busyNow ? 'working' : empty ? 'first' : ''}`}
           aria-label={recording ? 'Stop dictation' : step ?? 'Start dictation'}
-          disabled={!desktopAvailable || text === null || starting || busy || busyNow || mode === 'waiting' || !!snapshot?.review}
+          disabled={!desktopAvailable || text === null || starting || busy || busyNow || (active && !recording) || mode === 'waiting' || !!snapshot?.review}
           onMouseDown={keep} onClick={() => void (recording ? dictation.toggle() : start())}>
           {!busyNow && <Icon name={recording ? 'stop' : 'mic'} size={17} />}
           {recording && !snapshot?.paused ? <VoiceWave /> : step || empty ? <span key={step ?? 'first'} className="pad-word">{step ?? 'Dictate'}</span> : null}
         </button>
         <IconButton className={`side ${controls || idle || rewrite ? 'on' : ''}`} inert={!controls && !idle && !rewrite} disabled={controls && busy}
           icon={controls || rewrite ? 'close' : 'trash'} label={controls ? 'Cancel dictation' : rewrite ? 'Cancel' : 'Delete note'}
-          onClick={() => { if (controls) void dictation.cancel(); else if (rewrite) void api.cancelRewrite(); else remove(); }} />
+          onClick={() => { if (controls) void dictation.cancel(); else if (rewrite) void api.cancelRewrite(); else remove(store.open.id); }} />
       </div>
       <span className="pad-status" role="status">{step}</span>
     </footer>
     <NotesPanel open={panel} notes={store.list} current={store.open.id} query={store.query} locked={locked}
-      onSearch={store.find} onSelect={(id) => void select(id)} onClose={() => { setPanel(false); notes.current?.focus(); }} />
+      onSearch={store.find} onSelect={(id) => void select(id)} onWindow={(id) => void open(id)} onPin={(note) => store.pin(note.id, !note.pinned)} onDelete={remove}
+      onClose={() => { setPanel(false); notes.current?.focus(); }} />
   </div>;
 }

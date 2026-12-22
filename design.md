@@ -35,5 +35,6 @@ Scratchpad is a sheet of its own, not a page of the main window. No logo, no tit
 - **Words**: they appear at the cursor in italics while you speak, blur while Riplet works and come back sharp in their final form. Improved and translated text does the same.
 - **Bar**: one bar with the orange button in the middle. Its neighbours change with it: copy and delete, or pause and cancel. Alone, the button has no bar behind it.
 - **Above the bar**: one thing at a time, either a message or what can be done with the selected text. Only problems of a dictation that began in this window are shown.
-- **Notes**: the list lies on the blurred photo and replaces the sheet. In a wide window both fit next to each other.
+- **Notes**: the list lies on the blurred photo and replaces the sheet. In a wide window both fit next to each other. What can be done with a note appears on its row, and a set pin stays visible.
+- **Windows**: every note can have its own window. A note is open in one window only.
 - **Smoothness**: never blur or fade the whole window live. The blurred photo is a small file, and only its opacity changes.

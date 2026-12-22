@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "overlay",
-    "scratchpad"
+    "scratchpad",
+    "scratchpad-*"
   ],
   "permissions": [
     "core:default",
