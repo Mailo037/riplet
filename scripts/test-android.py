@@ -89,10 +89,18 @@ def main():
         tap("Start")
         wait_for("Download .*")
         picture("2-download")
+        tries = 0
         tap("Download .*")
         time.sleep(15)
         picture("3-downloading")
-        wait_for("All set", seconds=600)
+        # Right after the boot the network may not be there yet. People tap again, too.
+        while wait_for("All set", "Cannot download.*", seconds=600)[0] != "All set":
+            tries += 1
+            if tries == 5:
+                raise RuntimeError("The download does not start")
+            time.sleep(10)
+            tap("Download .*")
+            time.sleep(5)
         picture("4-ready")
         tap("Continue")
         wait_for("Test")
