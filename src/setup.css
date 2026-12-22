@@ -1,0 +1,27 @@
+/* The setup job: its progress and the card in Settings. */
+.setup-line { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
+.setup-line > :first-child { font-weight: 500; }
+.setup-percent { margin-left: auto; font-size: var(--small); font-variant-numeric: tabular-nums; opacity: .8; }
+.progress .unknown { opacity: .6; animation: unknown 1.4s ease-in-out infinite alternate; }
+@keyframes unknown { from { opacity: .25; } }
+
+.nature-card-media.blurred { filter: blur(20px); scale: 1.1; transition: opacity 900ms ease-out; }
+.setup-card { margin-bottom: var(--s4); padding: var(--s5); }
+.settings-panel .setup-card h2 { margin: 0 0 var(--s1); color: inherit; font-size: var(--count); line-height: 1.25; letter-spacing: -.02em; }
+.setup-card p { max-width: 52ch; text-wrap: pretty; }
+.tile.setup-card p { color: var(--ink-2); }
+.setup-card .setup-progress { margin-top: var(--s4); }
+.setup-card.nature-card { padding-right: var(--s5); }
+.setup-card .nature-card-media { mask-image: linear-gradient(100deg, #0006, #0008 60%, #000b); }
+.nature-card .setup-percent { opacity: 1; }
+.nature-card .progress { background: #ffffff3d; }
+.nature-card .setup-progress .button { background: #101512b3; }
+.nature-card .setup-progress .button:hover:not(:disabled) { background: #101512; }
+
+.notice.danger .button:not(.main, .danger) { color: var(--ink); }
+
+/* The shortcut as keys. They go down while it is held. */
+.keys { display: inline-flex; gap: var(--s2); }
+.key { min-width: 64px; height: 56px; display: grid; place-items: center; padding: 0 var(--s4); border-radius: var(--radius); background: var(--tile); box-shadow: 0 3px 0 var(--lift); font-size: var(--read); font-weight: 600; transition: background var(--quick), color var(--quick), box-shadow var(--calm), transform var(--quick) var(--ease); }
+.first-steps { display: grid; justify-items: center; gap: var(--s4); padding: 56px var(--s5); }
+.first-steps strong { font-size: var(--heading); font-weight: 600; }

@@ -587,7 +587,10 @@ struct MicrophoneTest {
 }
 
 #[tauri::command]
-async fn test_microphone(microphone: Option<String>) -> Result<MicrophoneTest, String> {
+async fn test_microphone(
+    app: tauri::AppHandle,
+    microphone: Option<String>,
+) -> Result<MicrophoneTest, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let capture = Capture::start(microphone.as_deref())?;
         let mut peak = 0.0f32;
@@ -596,7 +599,10 @@ async fn test_microphone(microphone: Option<String>) -> Result<MicrophoneTest, S
             if let Some(error) = capture.device_error() {
                 return Err(format!("Microphone stopped: {error}"));
             }
-            peak = peak.max(capture.level());
+            let level = capture.level();
+            peak = peak.max(level);
+            // The introduction shows the voice while it listens.
+            let _ = app.emit_to("main", "microphone-level", level);
         }
         Ok(MicrophoneTest {
             peak,

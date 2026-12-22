@@ -32,6 +32,7 @@ export const iconCatalog = {
   moon:     { group: 'Settings', use: 'Choose the dark theme.', sizes: [16] },
   monitor:  { group: 'Settings', use: 'Use the Windows theme setting.', sizes: [16] },
   download: { group: 'Settings', use: 'Import audio from the sidebar.', sizes: [18] },
+  windows:  { group: 'Settings', use: 'Show the Windows key in a shortcut.', sizes: [18] },
   chevron:  { group: 'Settings', use: 'Open a list or expand settings. Turn up when expanded.', sizes: [16, 17] },
 
   pin:      { group: 'Window', use: 'Keep Scratchpad on top. The outline means it is off.', sizes: [17] },

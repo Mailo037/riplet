@@ -4,6 +4,10 @@ Download the x64 setup executable from the [latest release](https://github.com/M
 
 You’ll need a microphone and an internet connection for the initial downloads. If you’re starting from source, follow the [Windows build instructions](development.md) to launch Riplet.
 
+Riplet opens with a short introduction. It downloads what Riplet needs, tests your microphone and lets you try a first dictation. You can continue while it downloads. If you stop, the next try continues from there. Leave the introduction at any time and open it again under **Settings → General → Introduction**.
+
+To do the same in Settings:
+
 1. Open **Settings → Models** and click **Set up** next to **Recommended**. Riplet installs missing engines, checks existing files and selects both models together. If the pair already shows **In use**, skip this step.
 2. Expand **Engines** to check your hardware. Automatic setup tries Vulkan for speech and text on compatible GPUs with at least 4 GB of memory. Each engine can run on CPU. A CUDA text engine from an earlier version stays in use. GPU support is in beta. If dictation stalls, select **Use CPU**. **Detect GPU** tries automatic setup again.
 3. Open **Settings → Recording**. Choose a microphone and click **Test**. Speak for three seconds. Riplet discards the test audio.

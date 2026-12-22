@@ -305,6 +305,8 @@ export function useSettings(version: number) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [engines, setEngines] = useState<RuntimeStatus | null>(null);
   const [ready, setReady] = useState<{ speech: boolean; text: boolean } | null>(null);
+  // Tells apart a fresh check from the state before the last download.
+  const [checkedVersion, setCheckedVersion] = useState(-1);
   const [error, setError] = useState<string | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
 
@@ -315,7 +317,8 @@ export function useSettings(version: number) {
   }, []);
   useEffect(() => {
     if (!desktopAvailable) return;
-    reload().catch((cause: unknown) => setError(`Could not load settings: ${errorMessage(cause)}`));
+    reload().catch((cause: unknown) => setError(`Could not load settings: ${errorMessage(cause)}`))
+      .finally(() => setCheckedVersion(version));
   }, [reload, version]);
 
   const speechEngine = settings?.asr_binary;
@@ -342,7 +345,7 @@ export function useSettings(version: number) {
     });
     return queue.current;
   }
-  return { settings, ready, engines, error, save };
+  return { settings, ready, engines, checkedVersion, error, save };
 }
 
 export type SettingsStore = ReturnType<typeof useSettings>;
@@ -401,6 +404,58 @@ export function useShowCards() {
     try { localStorage.setItem(CARDS_KEY, String(next)); } catch { /* Storage may be unavailable. */ }
     setShow(next);
   }] as const;
+}
+
+const WELCOMED_KEY = 'riplet.welcomed';
+
+function readWelcomed(): boolean {
+  try { return localStorage.getItem(WELCOMED_KEY) === 'true'; } catch { return false; }
+}
+
+// The introduction opens by itself only on a PC without a speech model. `null` means not decided yet.
+export function useWelcome(store: SettingsStore) {
+  const [start, setStart] = useState(0);
+  const [open, setOpen] = useState<boolean | null>(() => !desktopAvailable || readWelcomed() ? false : null);
+  const finish = useCallback(() => {
+    try { localStorage.setItem(WELCOMED_KEY, 'true'); } catch { /* Storage may be unavailable. */ }
+    setOpen(false);
+  }, []);
+  const { ready, checkedVersion } = store;
+  useEffect(() => {
+    if (open !== null || checkedVersion < 0) return;
+    if (!ready) setOpen(false);
+    else if (ready.speech) finish();
+    else setOpen(true);
+  }, [open, ready, checkedVersion, finish]);
+  return { open, start, show: (step: number) => { setStart(step); setOpen(true); }, finish };
+}
+
+export function useMicrophone(microphone: string | null) {
+  const [microphones, setMicrophones] = useState<string[]>([]);
+  const [testing, setTesting] = useState(false);
+  const [heard, setHeard] = useState<boolean | null>(null);
+  const [result, setResult] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!desktopAvailable) return;
+    api.listMicrophones().then(setMicrophones).catch((cause: unknown) => setError(`Could not find microphones: ${errorMessage(cause)}`));
+  }, []);
+  function reset() { setHeard(null); setResult(''); }
+  async function test() {
+    if (!desktopAvailable || testing) return;
+    setTesting(true);
+    setHeard(null);
+    setResult('Speak for three seconds. Nothing is saved.');
+    try {
+      const { peak, audio_detected } = await api.testMicrophone(microphone);
+      setHeard(audio_detected);
+      setResult(audio_detected ? `It hears you. Loudest: ${Math.round(peak * 100)}%` : 'Nothing heard. Is the microphone muted?');
+    } catch (cause) { setHeard(false); setResult(errorMessage(cause)); }
+    finally { setTesting(false); }
+  }
+  const names = microphone && !microphones.includes(microphone) ? [microphone, ...microphones] : microphones;
+  const options = [{ value: '', label: 'Windows default' }, ...names.map((name) => ({ value: name, label: name }))];
+  return { options, testing, heard, result, error, test, reset };
 }
 
 export function useAppUpdate() {

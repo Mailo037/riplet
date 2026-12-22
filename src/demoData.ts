@@ -1,4 +1,4 @@
-import type { DictionaryEntry, HistoryEntry, HomeHistory, Settings } from './ipc';
+import type { DictionaryEntry, HistoryEntry, HomeHistory, ModelOption, Settings } from './ipc';
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -30,6 +30,11 @@ export const demoSettings: Settings = {
     'slack.exe': 'chat',
   },
 };
+
+export const demoModels: ModelOption[] = [
+  { id: 'nemotron-3.5-asr-0.6b', kind: 'speech', label: 'Nemotron 3.5 ASR 0.6B', detail: 'Streaming speech recognition', size: 742_090_464, path: '', recommended: true, installed: false, active: false },
+  { id: 'qwen3.5-0.8b', kind: 'text', label: 'Qwen3.5 0.8B', detail: 'Quick dictation cleanup', size: 532_517_120, path: '', recommended: true, installed: false, active: false },
+];
 
 export const demoEntries: HistoryEntry[] = [
   {
