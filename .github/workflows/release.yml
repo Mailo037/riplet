@@ -86,6 +86,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  linux:
+    needs: version
+    # The oldest supported Ubuntu, so the files also run on older systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: scripts/linux-packages.sh
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build the packages
+        run: npm run tauri -- build --ci --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-linux
+          path: |
+            src-tauri/target/release/bundle/deb/Riplet_${{ needs.version.outputs.version }}_amd64.deb
+            src-tauri/target/release/bundle/appimage/Riplet_${{ needs.version.outputs.version }}_amd64.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
   android:
     needs: version
     runs-on: ubuntu-24.04
@@ -110,7 +138,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [version, windows, macos, android]
+    needs: [version, windows, macos, linux, android]
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 20

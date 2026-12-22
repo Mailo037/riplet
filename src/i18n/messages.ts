@@ -27,6 +27,14 @@ export const messages = [
   'Could not keep recording: {reason}',
   'Windows audio did not respond.',
   'Could not lower other audio. Check your Windows output device.',
+  // Linux
+  'Riplet could not insert the text. Copy it from History instead.',
+  'Your desktop did not let Riplet type. Copy the text from History instead.',
+  'Could not lower other audio. Is pactl installed?',
+  'Riplet could not save the API key. Is a keyring set up?',
+  'Riplet could not remove the API key.',
+  'Could not change what starts at sign-in: {reason}',
+  'This model needs an engine that Riplet does not have for your system yet.',
   // Audio files
   'Choose a WAV, MP3, FLAC, M4A (AAC) or OGG (Vorbis) audio file.',
   'Choose a non-empty audio file up to 250 MB.',

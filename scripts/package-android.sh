@@ -16,9 +16,15 @@ esac
 TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
 GRADLE=src-tauri/gen/android/app
 
-# One app holds the engines for one kind of processor.
-rm -rf "$GRADLE/src/main/jniLibs"
-scripts/android-engines.sh "$ABI"
+# One app holds the engines for one kind of processor. They are only built again if something changed.
+BUILT=src-tauri/target/android-engines.txt
+WANTED="$ABI $(sha256sum < scripts/android-engines.sh)"
+if [ "$(cat "$BUILT" 2>/dev/null)" != "$WANTED" ] || [ ! -d "$GRADLE/src/main/jniLibs/$ABI" ]; then
+  rm -rf "$GRADLE/src/main/jniLibs"
+  scripts/android-engines.sh "$ABI"
+  mkdir -p src-tauri/target
+  echo "$WANTED" > "$BUILT"
+fi
 npm run tauri -- android build --ci --apk --target "$TARGET"
 
 mkdir -p "$(dirname "$OUTPUT")"

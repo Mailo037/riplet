@@ -91,13 +91,23 @@ function Language({ settings, save, downloads }: SettingsProps & { downloads: Mo
   </>;
 }
 
+function Shortcut({ settings, save }: SettingsProps) {
+  const [offer, setOffer] = useState<{ choices: string[]; works: boolean } | null>(null);
+  useEffect(() => {
+    if (desktopAvailable) api.getShortcuts().then(setOffer).catch(() => undefined);
+  }, []);
+  return <Setting title={t('Shortcut')} detail={offer && !offer.works && <span role="alert">{t('Your desktop does not let apps listen for shortcuts. Add one in its settings that runs riplet --toggle.')}</span>}>
+    <Select label={t('Shortcut')} value={settings.shortcut} options={shortcuts.filter(({ value }) => !offer || offer.choices.includes(value))} onChange={(value) => void save('shortcut', value)} />
+  </Setting>;
+}
+
 function Recording({ settings, save, downloads }: SettingsProps & { downloads: ModelDownloads }) {
   const { options, testing, result, error, test, reset } = useMicrophone(settings.microphone);
   return <div className="settings-panel">
     <Notice danger message={error} />
     <div className="stack">
       <Language settings={settings} save={save} downloads={downloads} />
-      {!onPhone && <><Setting title={t('Shortcut')}><Select label={t('Shortcut')} value={settings.shortcut} options={shortcuts} onChange={(value) => void save('shortcut', value)} /></Setting>
+      {!onPhone && <><Shortcut settings={settings} save={save} />
       <Setting title={t('How to record')} detail={settings.shortcut_mode === 'hybrid' ? t('Hold to talk. Double-tap to keep recording, then tap once to stop.') : t('Press Esc to cancel.')}>
         <Select label={t('How to record')} value={settings.shortcut_mode} options={shortcutModes.map((mode) => ({ ...mode, label: t(mode.label) }))} onChange={(value) => void save('shortcut_mode', value)} />
       </Setting></>}

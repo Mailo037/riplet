@@ -149,10 +149,16 @@ export const isCancelled = (error: unknown) => /cancel/i.test(rawMessage(error))
 export const api = {
   // Android installs an app itself, so there Riplet only opens the download.
   checkForUpdates: () => (onPhone ? invoke<{ version: string } | null>('newer_version') : check({ timeout: 20000 })),
-  installUpdate: (update: Update | { version: string }) =>
-    ('downloadAndInstall' in update ? update.downloadAndInstall(undefined, { timeout: 300000 }) : invoke<void>('download_version', update)),
+  // On Windows the installer closes Riplet, so the last step only runs elsewhere.
+  installUpdate: async (update: Update | { version: string }) => {
+    if (!('downloadAndInstall' in update)) return invoke<void>('download_version', update);
+    await update.downloadAndInstall(undefined, { timeout: 300000 });
+    await invoke<void>('restart_app');
+  },
   minimizeWindow: () => getCurrentWindow().minimize(),
   closeWindow: () => getCurrentWindow().close(),
+  // Not every desktop offers every shortcut, and some offer none.
+  getShortcuts: () => invoke<{ choices: string[]; works: boolean }>('get_shortcuts'),
   // The language of the app, already decided if the setting follows Windows.
   getAppLanguage: () => invoke<string>('get_app_language'),
   pauseDictation: () => invoke<void>('pause_dictation'),

@@ -791,6 +791,11 @@ async fn retry_recording(
 fn copy_text(text: String) -> Result<(), String> {
     platform::copy(&text)
 }
+/// After an update. The Windows installer does this by itself.
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    app.request_restart();
+}
 #[tauri::command]
 fn get_permissions() -> platform::Permissions {
     platform::permissions()
@@ -1272,6 +1277,35 @@ async fn toggle_dictation_here(
         .map_err(|e| e.to_string())?
 }
 
+/// `riplet --toggle`, while Riplet is already running.
+#[cfg(desktop)]
+fn toggle_from_outside(app: &tauri::AppHandle) {
+    let Some(manager) = app.try_state::<Arc<DictationManager>>() else {
+        return;
+    };
+    let (manager, app) = (manager.inner().clone(), app.clone());
+    let target = platform::foreground_window();
+    std::thread::spawn(move || {
+        if let Err(error) = manager.toggle(&app, target) {
+            manager.fail(&app, error);
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct Shortcuts {
+    choices: &'static [&'static str],
+    works: bool,
+}
+
+#[tauri::command]
+fn get_shortcuts() -> Shortcuts {
+    Shortcuts {
+        choices: platform::shortcuts(),
+        works: platform::shortcut_works(),
+    }
+}
+
 #[tauri::command]
 async fn translate_dictation_here(
     app: tauri::AppHandle,
@@ -1583,7 +1617,14 @@ pub fn run() {
             let data = app.path().app_local_data_dir()?;
             let manager = DictationManager::shared(&data).map_err(std::io::Error::other)?;
             let storage = &manager.storage;
-            let settings = storage.get_settings().map_err(std::io::Error::other)?;
+            let mut settings = storage.get_settings().map_err(std::io::Error::other)?;
+            let choices = platform::shortcuts();
+            if !choices.contains(&settings.shortcut.as_str()) {
+                settings.shortcut = choices[0].into();
+                storage
+                    .save_settings(settings.clone())
+                    .map_err(std::io::Error::other)?;
+            }
             if let Err(error) = retention::clean(app.handle(), storage, &settings) {
                 eprintln!("History cleanup: {error}");
             }
@@ -1684,12 +1725,14 @@ pub fn run() {
             platform::update::newer_version,
             #[cfg(target_os = "android")]
             platform::update::download_version,
+            restart_app,
             get_permissions,
             ask_permission,
             list_microphones,
             test_microphone,
             get_model_status,
             get_app_language,
+            get_shortcuts,
             remote::connect_server,
             remote::has_server_key,
             remote::forget_server_key,
