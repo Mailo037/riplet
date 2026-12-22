@@ -2,37 +2,20 @@
 dictation. Leaves pictures, a video and the texts in a folder.
 
 Usage: python3 scripts/test-android.py <app.apk> <speech.wav> <output folder>
-The emulator has to run with `-grpc 8554`, see .github/workflows/android.yml. That is how it hears the
-speech, and it needs `pip install grpcio-tools`.
+The emulator has to use the speech as its microphone, see .github/workflows/android.yml.
 """
-import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import wave
 from pathlib import Path
 
-import grpc
-from grpc_tools import protoc
-
 APK, SPEECH, OUT = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 APP = "app.riplet.android"
 OUT.mkdir(parents=True, exist_ok=True)
 recording = True
-
-STUBS = tempfile.mkdtemp()
-PROTOS = f"{os.environ['ANDROID_HOME']}/emulator/lib"
-WELL_KNOWN = str(Path(protoc.__file__).parent / "_proto")
-if protoc.main(["", f"-I{PROTOS}", f"-I{WELL_KNOWN}", f"--python_out={STUBS}", f"--grpc_python_out={STUBS}", "emulator_controller.proto"]):
-    sys.exit("The description of the emulator does not compile.")
-sys.path.insert(0, STUBS)
-import emulator_controller_pb2 as emulator  # noqa: E402
-import emulator_controller_pb2_grpc as emulator_grpc  # noqa: E402
-
-phone = emulator_grpc.EmulatorControllerStub(grpc.insecure_channel("localhost:8554"))
 
 
 def adb(*args, check=True, binary=False):
@@ -81,22 +64,11 @@ def tap(*wanted, seconds=60):
     return text
 
 
-def speak(seconds=60):
+def speak():
+    # The microphone starts over at the beginning of the file, which ends in silence.
+    adb("emu", "avd", "rewindaudio")
     with wave.open(SPEECH) as file:
-        assert (file.getnchannels(), file.getsampwidth()) == (1, 2)
-        rate, sound = file.getframerate(), file.readframes(file.getnframes())
-    kind = emulator.AudioFormat(samplingRate=rate, channels=emulator.AudioFormat.Mono, format=emulator.AudioFormat.AUD_FMT_S16)
-    step = rate // 50 * 2
-    # The emulator takes each piece when the phone asks for it.
-    phone.injectAudio((emulator.AudioPacket(format=kind, audio=sound[start:start + step]) for start in range(0, len(sound), step)), timeout=seconds)
-
-
-def say_hello():
-    # Riplet may have heard enough before the end.
-    try:
-        speak(seconds=12)
-    except grpc.RpcError as error:
-        print("Microphone check:", error.code())
+        time.sleep(file.getnframes() / file.getframerate() + 0.5)
 
 
 def main():
@@ -128,7 +100,7 @@ def main():
         picture("4-ready")
         tap("Continue")
         wait_for("Test")
-        voice = threading.Thread(target=say_hello)
+        voice = threading.Thread(target=speak)
         voice.start()
         tap("Test")
         time.sleep(1)
