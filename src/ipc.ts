@@ -93,7 +93,7 @@ export interface Settings {
 
 // What macOS lets Riplet do. Other systems do not ask, so everything is granted there.
 export type Permission = 'open' | 'denied' | 'granted';
-export interface Permissions { accessibility: Permission; microphone: Permission }
+export interface Permissions { typing: Permission; microphone: Permission }
 
 export interface ModelStatus {
   speech: boolean;

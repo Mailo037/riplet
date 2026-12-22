@@ -1,13 +1,8 @@
-//! The few words Windows shows for Riplet outside its own windows. Everything else is in `src/i18n`.
+//! The few words the system shows for Riplet outside its own windows. Everything else is in `src/i18n`.
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The same codes as `appLanguages` in `src/i18n/index.ts`; a test below checks it.
 pub const CODES: [&str; 10] = ["en", "de", "es", "fr", "it", "pl", "pt", "ru", "ja", "zh"];
-/// For Windows, which wants a region too.
-#[cfg(windows)]
-const REGIONS: [&str; 10] = [
-    "en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "pl-PL", "pt-BR", "ru-RU", "ja-JP", "zh-CN",
-];
 
 #[rustfmt::skip]
 const WORDS: &[[&str; 10]] = &[
@@ -28,14 +23,14 @@ const WORDS: &[[&str; 10]] = &[
 
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 
-/// `system` follows Windows. Windows languages that Riplet does not have become English.
+/// `system` follows the computer. Languages that Riplet does not have become English.
 pub fn supported(setting: &str) -> bool {
     setting == "system" || CODES.contains(&setting)
 }
 
 pub fn resolve(setting: &str) -> &'static str {
     let wanted = if setting == "system" {
-        system()
+        crate::platform::system_language()
     } else {
         setting
     };
@@ -46,41 +41,11 @@ pub fn resolve(setting: &str) -> &'static str {
         .unwrap_or("en")
 }
 
-#[cfg(windows)]
-fn system() -> &'static str {
-    // Riplet sets a language for its own process, so only the one of the user counts here.
-    let language = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
-    match language & 0x3ff {
-        0x04 => "zh",
-        0x07 => "de",
-        0x0a => "es",
-        0x0c => "fr",
-        0x10 => "it",
-        0x11 => "ja",
-        0x15 => "pl",
-        0x16 => "pt",
-        0x19 => "ru",
-        _ => "en",
-    }
-}
-#[cfg(not(windows))]
-fn system() -> &'static str {
-    "en"
-}
-
 pub fn set_language(setting: &str) {
     let code = resolve(setting);
     let index = CODES.iter().position(|item| *item == code).unwrap_or(0);
     LANGUAGE.store(index, Ordering::Relaxed);
-    // The file picker belongs to Windows and takes its buttons from here, if Windows has the language.
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Globalization::{SetProcessPreferredUILanguages, MUI_LANGUAGE_NAME};
-        // Windows expects a double-null-terminated list.
-        let list: Vec<u16> = REGIONS[index].encode_utf16().chain([0, 0]).collect();
-        let mut count = 0;
-        SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, list.as_ptr(), &mut count);
-    }
+    crate::platform::set_dialog_language(code);
 }
 
 /// The word in the language of the app. An unknown one stays as it is.
@@ -141,9 +106,12 @@ mod tests {
             include_str!("storage.rs"),
             include_str!("streaming.rs"),
             include_str!("whisper.rs"),
-            include_str!("windows.rs"),
-            include_str!("windows/audio.rs"),
-            include_str!("windows/desktop.rs"),
+            include_str!("platform/keys.rs"),
+            include_str!("platform/windows/audio.rs"),
+            include_str!("platform/windows/desktop.rs"),
+            include_str!("platform/windows/mod.rs"),
+            include_str!("platform/windows/process.rs"),
+            include_str!("platform/windows/secrets.rs"),
             include_str!("workflow.rs"),
         ]
         .concat();

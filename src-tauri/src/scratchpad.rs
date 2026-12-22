@@ -1,5 +1,5 @@
 //! Scratchpad windows. The first one hides when it is closed, every further one ends.
-use crate::windows;
+use crate::platform;
 use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
@@ -28,22 +28,14 @@ pub fn is_first(label: &str) -> bool {
 
 /// The Scratchpad window behind a native window handle.
 pub fn label_of(app: &tauri::AppHandle, target: isize) -> Option<String> {
-    #[cfg(windows)]
-    {
-        app.webview_windows()
-            .into_iter()
-            .find(|(label, window)| {
-                target != 0
-                    && is_scratchpad(label)
-                    && window.hwnd().is_ok_and(|h| h.0 as isize == target)
-            })
-            .map(|(label, _)| label)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (app, target);
-        None
-    }
+    app.webview_windows()
+        .into_iter()
+        .find(|(label, window)| {
+            target != 0
+                && is_scratchpad(label)
+                && platform::window_handle(window) == Some(target)
+        })
+        .map(|(label, _)| label)
 }
 
 /// Gives the note to `label`, or returns the window that already shows it.
@@ -107,7 +99,7 @@ pub fn changed(window: &tauri::WebviewWindow, deleted: Option<i64>) {
 
 fn show(window: &tauri::WebviewWindow) -> Result<(), String> {
     let _ = window.unminimize();
-    windows::set_webview_suspended(window, false);
+    platform::set_webview_suspended(window, false);
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
 }

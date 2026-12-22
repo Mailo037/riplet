@@ -183,8 +183,7 @@ pub const CATALOG: &[CatalogModel] = &[
 
 /// The folder that holds Riplet's models and engines.
 pub fn data_directory() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|base| std::path::PathBuf::from(base).join("app.riplet.desktop"))
+    crate::platform::data_home().map(|base| base.join("app.riplet.desktop"))
 }
 
 /// Look up a catalog model; `None` selects the default model for `kind`.
@@ -319,19 +318,22 @@ pub fn engine(configured: &str, kind: &str) -> Engine {
     let device = manifest[format!("{kind}_device")]
         .as_str()
         .filter(|value| {
-            let index = if kind == "speech" {
-                value.strip_prefix("vulkan:")
+            let prefixes: &[&str] = if kind == "speech" {
+                &["vulkan:", "metal:"]
             } else {
-                value
-                    .strip_prefix("CUDA")
-                    .or_else(|| value.strip_prefix("Vulkan"))
+                &["CUDA", "Vulkan", "MTL"]
             };
-            index.is_some_and(|n| n.parse::<u32>().is_ok())
+            prefixes
+                .iter()
+                .find_map(|prefix| value.strip_prefix(prefix))
+                .is_some_and(|n| n.parse::<u32>().is_ok())
         })
         .map(str::to_owned);
     let backend = if let Some(device) = &device {
         let api = if device.starts_with("CUDA") {
             "CUDA"
+        } else if device.starts_with("metal") || device.starts_with("MTL") {
+            "Metal"
         } else {
             "Vulkan"
         };

@@ -1,5 +1,5 @@
 use super::*;
-use crate::windows::{self, Action};
+use crate::platform::{self, Action};
 use std::path::PathBuf;
 
 #[derive(Default, Clone)]
@@ -127,7 +127,7 @@ fn insert_text(
         Some(label) => app
             .emit_to(label, "scratchpad-insert", text)
             .map_err(|e| e.to_string()),
-        None => windows::insert(target, text, method),
+        None => platform::insert(target, text, method),
     }
 }
 
@@ -144,7 +144,7 @@ impl DictationManager {
         let target = if is_scratch(app, target) {
             target
         } else {
-            windows::insertion_target(target)
+            platform::insertion_target(target)
         };
         let settings = self.configure(app, target, task)?;
         self.start(app, target, settings)
@@ -158,7 +158,7 @@ impl DictationManager {
     ) -> Result<Settings, String> {
         let mut settings = self.storage.get_settings()?;
         let style = if matches!(task, Task::Dictate) {
-            windows::process_name(target)
+            platform::process_name(target)
                 .and_then(|name| settings.app_styles.get(&name.to_lowercase()).cloned())
                 .unwrap_or_default()
         } else {
@@ -177,7 +177,7 @@ impl DictationManager {
             if target == 0 || is_scratch(app, target) || !settings.voice_edit {
                 return Err("Select text in another app and enable Voice edit first.".into());
             }
-            let selected = windows::selected_text(target)?;
+            let selected = platform::selected_text(target)?;
             if selected.trim().is_empty() || selected.chars().count() > 4000 {
                 return Err("Select between 1 and 4,000 characters.".into());
             }
@@ -346,7 +346,7 @@ impl DictationManager {
     pub(super) fn handle(
         self: &Arc<Self>,
         app: &tauri::AppHandle,
-        action: windows::Action,
+        action: platform::Action,
     ) -> Result<(), String> {
         if matches!(action, Action::Cancel) {
             return self.cancel(app);
@@ -383,7 +383,7 @@ impl DictationManager {
                 let target = if is_scratch(app, target) {
                     target
                 } else {
-                    windows::insertion_target(target)
+                    platform::insertion_target(target)
                 };
                 insert_text(app, target, &text, &method)
             }
@@ -401,7 +401,7 @@ pub(super) fn is_scratch(app: &tauri::AppHandle, target: isize) -> bool {
 
 fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        windows::set_webview_suspended(&w, false);
+        platform::set_webview_suspended(&w, false);
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -450,7 +450,7 @@ pub(super) async fn finish_review(
             .ok_or("This preview is no longer available.")?;
         if accept {
             match r.kind {
-                "edit" => windows::replace_selection(r.target, &r.original, &r.result, &r.method)?,
+                "edit" => platform::replace_selection(r.target, &r.original, &r.result, &r.method)?,
                 "translate" if r.target != 0 => insert_text(&app, r.target, &r.result, &r.method)?,
                 _ => (),
             }
@@ -605,7 +605,7 @@ pub(super) async fn import_audio(
     tauri::async_runtime::spawn_blocking(move || {
         let file = match path {
             Some(p) => p,
-            None => match windows::pick_audio()? {
+            None => match platform::pick_audio()? {
                 Some(p) => p,
                 None => return Ok(()),
             },

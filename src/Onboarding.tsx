@@ -75,7 +75,7 @@ function AccessStep({ onClear, next }: StepProps) {
   const allowed = useTypingAllowed(true) === true;
   const [error, setError] = useState('');
   useEffect(() => { onClear(allowed ? 1 : 0); }, [onClear, allowed]);
-  const ask = () => { api.askPermission('accessibility').catch((cause: unknown) => setError(errorMessage(cause))); };
+  const ask = () => { api.askPermission('typing').catch((cause: unknown) => setError(errorMessage(cause))); };
   return <Stage title={allowed ? t('Riplet can type') : t('Let Riplet type')} error={error}
     action={<Button kind="main" onClick={allowed ? next : ask}>{allowed ? t('Continue') : t('Allow')}</Button>}>
     <div className="stage-access" aria-hidden="true">

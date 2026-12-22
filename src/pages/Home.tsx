@@ -60,7 +60,7 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
     </div>
     <Notice danger message={dictation.error || (snapshot?.error && translate(snapshot.error)) || error || store.error} />
     <Notice message={!showCards && missing} action={openSetup} />
-    <Notice message={!canType && t('Riplet may not type in other apps yet.')} action={<Button kind="main" onClick={() => { api.askPermission('accessibility').catch((cause: unknown) => setError(errorMessage(cause))); }}>{t('Allow')}</Button>} />
+    <Notice message={!canType && t('Riplet may not type in other apps yet.')} action={<Button kind="main" onClick={() => { api.askPermission('typing').catch((cause: unknown) => setError(errorMessage(cause))); }}>{t('Allow')}</Button>} />
 
     <FeatureCard show={showCards} onHide={onHideCards} image="/cards/home-forest.jpg"
       title={t('Capture ideas before they slip away.')}

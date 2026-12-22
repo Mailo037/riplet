@@ -10,6 +10,7 @@ use objc2_app_kit::{NSModalResponseOK, NSOpenPanel, NSWorkspace};
 use objc2_foundation::{NSArray, NSLocale, NSString, NSURL};
 
 use super::access;
+use crate::platform::{Permission, Permissions};
 use crate::words::word;
 
 #[link(name = "AVFoundation", kind = "framework")]
@@ -82,20 +83,17 @@ pub fn pick_audio() -> Result<Option<PathBuf>, String> {
     }))
 }
 
-/// For example `de-DE`, in the order set in System Settings.
-pub fn system_language() -> Option<String> {
+/// The first language in System Settings that Riplet speaks.
+pub fn system_language() -> &'static str {
+    const KNOWN: [&str; 10] = ["en", "de", "es", "fr", "it", "ja", "pl", "pt", "ru", "zh"];
     NSLocale::preferredLanguages()
-        .firstObject()
-        .map(|language| language.to_string())
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Permission {
-    /// macOS will ask the next time.
-    Open,
-    Denied,
-    Granted,
+        .iter()
+        .find_map(|language| {
+            // For example `de-DE`.
+            let language = language.to_string();
+            KNOWN.into_iter().find(|code| language.split('-').next() == Some(code))
+        })
+        .unwrap_or("en")
 }
 
 fn sound() -> objc2::rc::Retained<NSString> {
@@ -103,7 +101,7 @@ fn sound() -> objc2::rc::Retained<NSString> {
     NSString::from_str("soun")
 }
 
-pub fn microphone() -> Permission {
+fn microphone() -> Permission {
     // SAFETY: takes a string and returns an NSInteger.
     let status: isize = unsafe {
         msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: &*sound()]
@@ -142,11 +140,14 @@ pub fn microphone_ready() -> Result<(), String> {
     }
 }
 
-pub fn accessibility() -> Permission {
-    if access::trusted() {
-        Permission::Granted
-    } else {
-        Permission::Open
+pub fn permissions() -> Permissions {
+    Permissions {
+        typing: if access::trusted() {
+            Permission::Granted
+        } else {
+            Permission::Open
+        },
+        microphone: microphone(),
     }
 }
 
@@ -160,7 +161,7 @@ fn open_settings(page: &str) {
 /// Shows the question of macOS, or the right page of System Settings if it was answered before.
 pub fn ask_for(permission: &str) -> Result<(), String> {
     match permission {
-        "accessibility" => {
+        "typing" => {
             if !access::ask_for_trust() {
                 open_settings("Privacy_Accessibility");
             }
