@@ -13,7 +13,7 @@ export const messages = [
   'For translation and voice editing',
   'More detailed edits',
   'Best quality, needs a strong GPU',
-  'Extra speech languages',
+  'Afrikaans speech recognition',
   // Microphone and recording
   'No microphone is available.',
   'Selected microphone is unavailable. Select another microphone in Settings.',
@@ -87,7 +87,7 @@ export const messages = [
   'The local speech worker stopped unexpectedly.',
   'The speech engine took too long to finish transcription.',
   'The speech model took too long to load.',
-  'The extra speech engine did not start. Install the Microsoft Visual C++ Redistributable (x64) and try again.',
+  'The extra speech engine did not start on this PC.',
   'Local model inference failed. Check the model and runtime paths in Settings.',
   'The local text engine is unavailable.',
   'The local text engine stopped unexpectedly.',

@@ -8,7 +8,7 @@ Place the cursor in your document. Press **Ctrl+Win** to start and again to fini
 
 In **Settings → Recording**, choose a microphone and language. **Auto-detect** recognizes every language in the list except Afrikaans. If words come out in another language or alphabet, choose yours instead. Accuracy differs: Italian, German, English and French work best, while Danish, Croatian and Estonian need more corrections.
 
-**Afrikaans** needs one more download of about 580 MB, offered right below the language. It uses a second speech engine that runs on your processor, so your words appear after you stop speaking. This can take from several seconds to most of a minute, depending on your processor. Expect more corrections than in English or German, and some Dutch spellings.
+**Afrikaans** needs one more download of about 600 MB, offered right below the language. It uses a second speech engine, so your words appear after you stop speaking. The engine uses your graphics card if it can. Without one, a sentence can take from several seconds to most of a minute. Expect more corrections than in English or German. The Afrikaans model writes without capitals and punctuation. The text cleanup adds them, so leave **Fast mode** off.
 
 You can switch to **Ctrl+Alt+Space** or **Ctrl+Shift+Space** and choose how the shortcut works.
 
@@ -34,7 +34,7 @@ Pick one under **Settings → Models → Speech recognition**.
 | Whisper small | 264 MB, plus the Whisper engine | All in the list, with more mistakes | No |
 | Whisper large v3 turbo | 574 MB, plus the Whisper engine | All in the list | No |
 
-Whisper runs on your processor. Turbo can take longer than you spoke. If your model does not know the chosen dictation language, Riplet tells you before it records.
+Whisper uses your graphics card if it can. Without one, Turbo can take longer than you spoke. If your model does not know the chosen dictation language, Riplet tells you before it records.
 
 ## Use a server or an API
 

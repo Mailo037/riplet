@@ -28,7 +28,7 @@ Run the debug executable with `--diagnostics` to inspect the local setup without
 
 Pull requests build the frontend and run the Rust tests on a [GitHub Windows runner](../.github/workflows/test.yml).
 
-Languages marked `extra` in `src/languages.ts` use Whisper through `src-tauri/src/whisper.rs` instead of the main speech engine. Its engine and model are pinned there and in `model_config.rs`. The Windows workflow transcribes a real Afrikaans clip with them. Selected Whisper models use the same path.
+Languages marked `extra` in `src/languages.ts` use Whisper through `src-tauri/src/whisper.rs` instead of the main speech engine. Its engine and model are pinned there and in `model_config.rs`. `.github/workflows/afrikaans.yml` builds both and publishes them as a prerelease when an `afrikaans-*` tag is created. Never mark that release as latest, because the updater reads the latest one. The Windows workflow transcribes a real Afrikaans clip with them. Selected Whisper models use the same engine.
 
 The interface texts live in `src/i18n`. `t('English text')` looks up the translation, and the English text is the key. `de.ts` lists every text, and the build fails if another language misses one. Texts with a number can have several forms, picked by `count`. Rust sends its messages in English; the ones people see are listed in `messages.ts`, and `translate` turns them into the app language. The words for the tray and the file picker are in `src-tauri/src/words.rs`. To add a language, copy `de.ts`, translate it, and add its code to `src/i18n/index.ts` and `words.rs`. The Rust tests check that both lists match.
 

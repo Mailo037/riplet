@@ -28,13 +28,7 @@ pub struct CatalogModel {
 
 pub const DEFAULT_SPEECH_MODEL_ID: &str = "nemotron-3.5-asr-0.6b";
 pub const DEFAULT_TEXT_MODEL_ID: &str = "qwen3.5-0.8b";
-pub const WHISPER_MODEL_ID: &str = "whisper-large-v3-turbo";
-const WHISPER_MODEL_NAME: &str = "ggml-large-v3-turbo-q5_0.bin";
-const WHISPER_MODEL_URL: &str =
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin";
-const WHISPER_MODEL_SIZE: u64 = 574_041_195;
-const WHISPER_MODEL_SHA256: &str =
-    "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2";
+pub const WHISPER_MODEL_ID: &str = "fluister-turbo";
 
 /// How a speech model gets its audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,14 +119,14 @@ pub const CATALOG: &[CatalogModel] = &[
         sha256: "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
     },
     CatalogModel {
-        id: WHISPER_MODEL_ID,
+        id: "whisper-large-v3-turbo",
         kind: "speech",
         label: "Whisper large v3 turbo",
         detail: "All languages, slow, text after you stop",
-        file: WHISPER_MODEL_NAME,
-        url: WHISPER_MODEL_URL,
-        size: WHISPER_MODEL_SIZE,
-        sha256: WHISPER_MODEL_SHA256,
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+        size: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
     CatalogModel {
         id: DEFAULT_TEXT_MODEL_ID,
@@ -178,12 +172,12 @@ pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
         id: WHISPER_MODEL_ID,
         kind: "whisper",
-        label: "Whisper large v3 turbo",
-        detail: "Extra speech languages",
-        file: WHISPER_MODEL_NAME,
-        url: WHISPER_MODEL_URL,
-        size: WHISPER_MODEL_SIZE,
-        sha256: WHISPER_MODEL_SHA256,
+        label: "Fluister turbo",
+        detail: "Afrikaans speech recognition",
+        file: "ggml-fluister-turbo-q5_0.bin",
+        url: "https://github.com/Mailo037/riplet/releases/download/afrikaans-1/ggml-fluister-turbo-q5_0.bin",
+        size: 574_041_195,
+        sha256: "caebedd02f739bb334cfb40f19b5a2cbd5435782ac6e8075bf7114416437d7e3",
     },
 ];
 
@@ -393,9 +387,12 @@ mod tests {
         assert!(catalog_model("speech", Some("qwen3.5-2b")).is_err());
         assert!(catalog_model("text", Some("../evil")).is_err());
         for model in CATALOG {
-            assert!(
-                model.url.starts_with("https://huggingface.co/") && model.url.ends_with(model.file)
-            );
+            let source = if model.kind == "whisper" {
+                "https://github.com/Mailo037/riplet/releases/download/"
+            } else {
+                "https://huggingface.co/"
+            };
+            assert!(model.url.starts_with(source) && model.url.ends_with(model.file));
             assert_eq!(model.sha256.len(), 64);
         }
     }
@@ -473,7 +470,7 @@ mod tests {
         assert!(languages.iter().all(|code| crate::languages::supported(code)));
         assert_eq!(speech_engine(of("nemotron-asr-en-0.6b")), SpeechKind::Live);
         assert_eq!(speech_languages(of("nemotron-asr-en-0.6b")), Some(&["en-US"][..]));
-        for id in ["whisper-small", WHISPER_MODEL_ID] {
+        for id in ["whisper-small", "whisper-large-v3-turbo"] {
             assert_eq!(speech_engine(of(id)), SpeechKind::Whisper);
             assert_eq!(speech_languages(of(id)), None);
         }
