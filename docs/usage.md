@@ -2,6 +2,8 @@
 
 [Set up the engines and models](getting-started.md) before your first dictation.
 
+This guide names the keys of a Windows keyboard. On a Mac, **Win** is **⌘ command** and **Alt** is **⌥ option**. **Ctrl+B** in the window is **⌘B**.
+
 ## Record in any app
 
 Place the cursor in your document. Press **Ctrl+Win** to start and again to finish. You can also use the small bar above the taskbar. The microphone on **Home** saves the result in History for you to copy.
@@ -45,7 +47,7 @@ Riplet works without the internet. If your PC is slow, another computer can do t
 
 Press **Connect** and choose a model. **This PC** switches back.
 
-Recordings or text then leave your PC and go to that server, and to no other. With text cleanup that includes text you select for voice editing. Your history stays on your PC. Windows stores the API key encrypted, and Riplet sends it only to the server it was entered for. Addresses outside your own network need `https://`.
+Recordings or text then leave your PC and go to that server, and to no other. With text cleanup that includes text you select for voice editing. Your history stays on your PC. The system stores the API key encrypted, and Riplet sends it only to the server it was entered for. Addresses outside your own network need `https://`.
 
 Your words appear after you stop. Long recordings are sent in pieces while you speak. If the server cannot be reached, the recording waits in History under **Not finished**.
 
@@ -60,9 +62,9 @@ Your words appear after you stop. Long recordings are sent in pieces while you s
 | Insert text | Choose direct typing or a temporary clipboard paste. Clipboard paste requires empty or plain-text contents. Riplet tries to restore those contents unless you copied something else. |
 | App styles · Beta | Enter an executable name such as `outlook.exe`. Default, Formal and Chat use the text model even in Fast mode. Verbatim skips cleanup. |
 | Translation · Beta | Speak any supported language and choose English or German for the result. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |
-| Voice editing · Beta | Enable it, select up to 4,000 characters in a supported Windows app and press **Ctrl+Alt+Shift+E**. Say how to change the selection and press the shortcut again. |
+| Voice editing · Beta | Enable it, select up to 4,000 characters in a supported app and press **Ctrl+Alt+Shift+E**. Say how to change the selection and press the shortcut again. |
 
-**Voice editing can replace text in another app.** Compare both versions. Riplet checks the selected text again before replacing it. If the selection changed or the app does not expose it through Windows UI Automation, use **Copy result** when available. Discarding a preview leaves the document unchanged.
+**Voice editing can replace text in another app.** Compare both versions. Riplet checks the selected text again before replacing it. If the selection changed or the app does not expose it to other programs, use **Copy result** when available. Discarding a preview leaves the document unchanged.
 
 Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter sends a message, paste a multiline result manually or use clipboard paste.
 
@@ -78,7 +80,7 @@ Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter se
 
 Use **Import audio** or drop one file onto the main window. Choose WAV, MP3, FLAC, M4A with AAC, or OGG with Vorbis. Files can be up to 250 MB and 30 minutes. Review the text, then copy, save or discard it. The source file stays in place.
 
-If Windows blocks insertion, copy the result from History. If ordinary speech recognition fails, look for a recovery recording under **Not finished**. When cleanup fails, the raw transcript is available. During long ordinary recordings Riplet periodically saves unfinished words locally. After an interruption they can appear in History as raw text.
+If the system blocks insertion, copy the result from History. If ordinary speech recognition fails, look for a recovery recording under **Not finished**. When cleanup fails, the raw transcript is available. During long ordinary recordings Riplet periodically saves unfinished words locally. After an interruption they can appear in History as raw text.
 
 ## Storage and startup
 
@@ -86,6 +88,6 @@ In **Settings → Privacy**, set separate time limits for text and audio. Shorte
 
 In **Settings → Models → Engines**, **Keep models loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes. **Always** also loads the models when Riplet starts and keeps them until you quit, so the first dictation does not wait either. Whisper models are not kept loaded. The text model stays loaded only on a supported GPU and up to 1.5 GB in size, which includes Qwen3.5 0.8B and 2B.
 
-Riplet speaks English, German, Spanish, French, Italian, Polish, Portuguese, Russian, Japanese and Chinese. It follows Windows until you pick one under **Settings → General → App language**. This changes menus, buttons and messages, not the language you dictate in.
+Riplet speaks English, German, Spanish, French, Italian, Polish, Portuguese, Russian, Japanese and Chinese. It follows the system until you pick one under **Settings → General → App language**. This changes menus, buttons and messages, not the language you dictate in.
 
-**Settings → General** also controls the theme, full-screen bar and optional Windows startup. Closing the main window leaves Riplet in the notification area. Click its tray icon to reopen it or right-click and choose **Quit Riplet**. Press **Ctrl+B** to collapse or expand the sidebar.
+**Settings → General** also controls the theme, full-screen bar and whether Riplet opens at sign-in. Closing the main window leaves Riplet in the notification area, or in the menu bar of a Mac. Click its icon to reopen it or right-click and choose **Quit Riplet**. Press **Ctrl+B** to collapse or expand the sidebar.

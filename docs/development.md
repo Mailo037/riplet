@@ -1,6 +1,6 @@
 # Developing Riplet
 
-Riplet uses Tauri 2, Rust, React, and plain CSS. The primary target is Windows.
+Riplet uses Tauri 2, Rust, React, and plain CSS. It runs on Windows and on Macs with Apple silicon from the same code.
 
 ## Run on Windows
 
@@ -12,6 +12,14 @@ npm run desktop
 ```
 
 The Windows helper locates the compiler and SDK. Follow [first-time setup](getting-started.md) to install the engines and models. Run `npm run setup:runtimes` for automatic GPU detection or `npm run setup:runtimes -- -Backend cpu` for CPU only. The script checks pinned SHA-256 hashes for NeMo-Speech.cpp v0.3.1 and llama.cpp b13550 before extraction. It records the selected devices in `%LOCALAPPDATA%\app.riplet.desktop\runtimes\runtimes.json`. Scripted installation leaves model downloads to Settings.
+
+## Run on a Mac
+
+Install Node.js with npm, Rust and the Xcode command line tools. Then run `npm ci` and `npm run tauri -- dev`. For the finished app and its disk image, install CMake too and run `scripts/package-macos.sh`. It also builds `whisper-cli` into the app, because there is no official macOS build to download. The files land in `src-tauri/target/macos-release`.
+
+The app is signed without a certificate (`signingIdentity: "-"`). macOS ties permissions to that signature, so every new build has to be allowed again under **Privacy & Security → Accessibility**. An Apple Developer ID and notarization would solve this and the warning at the first start.
+
+The [macOS workflow](../.github/workflows/macos.yml) runs the Rust tests, installs the real engines, builds the app and starts it. GitHub’s Macs cannot run models on Metal, so try a dictation on a real Mac.
 
 ## Build and test
 
@@ -61,12 +69,14 @@ CPU speed depends on load. GPU support is in beta. The hardware probe checks dev
 - [Design guide](../design.md)
 - [Icon rules](ICONS.md)
 
-## Publish a Windows release
+## Publish a release
+
+One tag builds and updates every system together.
 
 Set the same stable version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml. Run npm install --package-lock-only and npm run test:native to refresh both lockfiles. Run npm run build and commit the tested source before tagging it.
 
-Push main and a matching stable tag such as `v0.1.1`. The [Windows release workflow](https://github.com/Mailo037/riplet/actions/workflows/release.yml) runs the native tests, builds the Windows x64 installer, signs it, verifies the signature and publishes the installer, its signature and latest.json together. The tag can also come from a release made on GitHub: mark it as a **pre-release**, and the workflow adds the files and then makes it the latest release. Until then the updater keeps offering the previous version. Only tag pushes publish. Use **Run workflow** on main to test the full build and signing process without publishing.
+Push main and a matching stable tag such as `v0.1.1`. The [release workflow](https://github.com/Mailo037/riplet/actions/workflows/release.yml) has one build job per system. Each one runs the native tests and hands over its files as an artifact named `release-<system>`. When all of them are done, the publish job signs the files, verifies the signatures and publishes everything with one `latest.json`. If one system fails, nothing is published. The tag can also come from a release made on GitHub: mark it as a **pre-release**, and the workflow adds the files and then makes it the latest release. Until then the updater keeps offering the previous version. To add a system, add a build job and list it under `needs` of the publish job. If it updates itself, add its file to `updates` in `scripts/update-manifest.mjs` too. Only tag pushes publish. Use **Run workflow** on main to test the full build and signing process without publishing.
 
-The GitHub environment `release` allows main and v-prefixed tags. Its `TAURI_SIGNING_PRIVATE_KEY` secret is passed only to the signing step on a temporary Windows runner. Keep a secure offline backup of the original key. Existing installations trust the matching public key in the Tauri configuration. Updater signatures are separate from Windows Authenticode.
+The GitHub environment `release` allows main and v-prefixed tags. Its `TAURI_SIGNING_PRIVATE_KEY` secret is passed only to the signing step of the publish job. Keep a secure offline backup of the original key. Existing installations trust the matching public key in the Tauri configuration. Updater signatures are separate from Windows Authenticode.
 
 For local builds, set TAURI_SIGNING_PRIVATE_KEY in the process environment and run `npm run package:windows`. Clear the variable afterwards.

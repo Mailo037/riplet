@@ -35,7 +35,7 @@ jobs:
           */bin/nemo-speech --json doctor
           llama-*/llama-server --list-devices
       - name: Build the app and the disk image
-        run: scripts/package-macos.sh --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+        run: scripts/package-macos.sh
       - name: Check the package
         run: |
           app=src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Riplet.app
@@ -51,6 +51,6 @@ jobs:
         with:
           name: riplet-macos
           path: |
-            src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/macos-release/*
             ${{ runner.temp }}/riplet.png
           retention-days: 14

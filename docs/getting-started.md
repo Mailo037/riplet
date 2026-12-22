@@ -1,6 +1,23 @@
-# Get started on Windows
+# Get started
+
+## Install on Windows
 
 Download the x64 setup executable from the [latest release](https://github.com/Mailo037/riplet/releases/latest) and run it. Windows may show an unknown publisher warning. For later releases, go to **Settings → General → Check for updates**. Choose **Install and restart** to download the update. Riplet verifies its signature before installation.
+
+## Install on a Mac
+
+You need a Mac with Apple silicon (M1 or newer) and macOS 13.3 or newer. Download the `.dmg` file from the [latest release](https://github.com/Mailo037/riplet/releases/latest), open it and drag Riplet into **Applications**.
+
+Riplet has no Apple certificate yet, so macOS stops the first start:
+
+1. Open Riplet once and close the warning.
+2. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Riplet.
+
+The introduction then asks for two permissions. **Microphone** lets Riplet hear you. **Accessibility** lets it notice the shortcut and type into other apps. After an update macOS may ask for Accessibility again. If the switch is already on but Riplet can’t type, remove Riplet from the list with **−** and allow it again.
+
+The shortcut is **⌃ control + ⌘ command**. Riplet lives in the menu bar near the clock.
+
+## Set up
 
 You’ll need a microphone and an internet connection for the initial downloads. If you’re starting from source, follow the [Windows build instructions](development.md) to launch Riplet.
 
@@ -9,7 +26,7 @@ Riplet opens with a short introduction. It downloads what Riplet needs, tests yo
 To do the same in Settings:
 
 1. Open **Settings → Models** and click **Set up** next to **Recommended**. Riplet installs missing engines, checks existing files and selects both models together. If the pair already shows **In use**, skip this step.
-2. Expand **Engines** to check your hardware. Automatic setup tries Vulkan for speech and text on compatible GPUs with at least 4 GB of memory. Each engine can run on CPU. A CUDA text engine from an earlier version stays in use. GPU support is in beta. If dictation stalls, select **Use CPU**. **Detect GPU** tries automatic setup again.
+2. Expand **Engines** to check your hardware. Automatic setup tries Vulkan for speech and text on compatible GPUs with at least 4 GB of memory. On a Mac it uses Metal. Each engine can run on CPU. A CUDA text engine from an earlier version stays in use. GPU support is in beta. If dictation stalls, select **Use CPU**. **Detect GPU** tries automatic setup again.
 3. Open **Settings → Recording**. Choose a microphone and click **Test**. Speak for three seconds. Riplet discards the test audio.
 
 The recommended models are Nemotron 3.5 ASR 0.6B (742 MB) and Qwen3.5 0.8B (533 MB). Allow about 1.27 GB for the models plus engine files. The GPU setup downloads about 54 MB of engines and the CPU setup about 36 MB. Allow about 2 GB of free space in total.
@@ -18,6 +35,6 @@ For a smaller setup choose **Engines → CPU only** before downloading models. O
 
 ## Try your first dictation
 
-Open Notepad and click in a blank document. Press and release **Ctrl+Win**, say “Remember to call Maya tomorrow,” then press and release **Ctrl+Win** again. Keep Notepad in front until the text appears.
+Open Notepad, or TextEdit on a Mac, and click in a blank document. Double-tap the shortcut, **Ctrl+Win** or **⌃⌘**, say “Remember to call Maya tomorrow,” then press it once more. Keep that window in front until the text appears.
 
 If the text doesn’t appear, open **History** and copy your dictation. See the [user guide](usage.md) for shortcuts and recovery options.

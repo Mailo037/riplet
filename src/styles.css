@@ -85,6 +85,7 @@ h2 { margin: var(--s5) 0 var(--s2); font-size: var(--small); font-weight: 600; c
 .titlebar > img { display: block; flex: none; }
 /* Room for the buttons that macOS draws itself. */
 .traffic-lights { width: 60px; flex: none; }
+.titlebar:has(.traffic-lights) { padding-right: var(--s2); }
 .titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--s1); }
 .titlebar-actions + .window-buttons { margin-left: var(--s1); }
 .titlebar-sidebar, .theme-button { width: 30px; height: 30px; border-radius: var(--radius-in); }

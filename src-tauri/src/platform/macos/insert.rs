@@ -66,11 +66,7 @@ fn press(key: u16, text: Option<&[u16]>, flags: CGEventFlags) -> Result<(), Stri
         if let Some(text) = text {
             // SAFETY: the pointer and the length describe the same slice.
             unsafe {
-                CGEvent::keyboard_set_unicode_string(
-                    Some(&event),
-                    text.len() as _,
-                    text.as_ptr(),
-                )
+                CGEvent::keyboard_set_unicode_string(Some(&event), text.len() as _, text.as_ptr())
             };
         }
         CGEvent::set_flags(Some(&event), flags);

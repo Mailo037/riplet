@@ -87,7 +87,10 @@ fn screens() -> Vec<(Area, Area)> {
     let Ok(mut known) = SCREENS.lock() else {
         return Vec::new();
     };
-    if known.0.is_none_or(|time| time.elapsed() > Duration::from_millis(500)) {
+    if known
+        .0
+        .is_none_or(|time| time.elapsed() > Duration::from_millis(500))
+    {
         known.0 = Some(Instant::now());
         DispatchQueue::main().exec_async(|| {
             if let Some(main) = MainThreadMarker::new() {
@@ -122,7 +125,10 @@ pub fn cursor_work_area() -> Option<(i32, i32, i32, i32)> {
 
 /// The button that clicks, also when the mouse buttons are swapped.
 pub fn primary_button_down() -> bool {
-    CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, CGMouseButton::Left)
+    CGEventSource::button_state(
+        CGEventSourceStateID::CombinedSessionState,
+        CGMouseButton::Left,
+    )
 }
 
 /// True when another app fills the screen that `area` belongs to.
@@ -234,7 +240,10 @@ fn follow_pointer() {
         if inside && !was_inside {
             // The pointer can leave without any event for this app, so look until it has left.
             std::thread::spawn(|| {
-                while PILL.get().is_some_and(|pill| pill.inside.load(Ordering::Acquire)) {
+                while PILL
+                    .get()
+                    .is_some_and(|pill| pill.inside.load(Ordering::Acquire))
+                {
                     std::thread::sleep(Duration::from_millis(33));
                     DispatchQueue::main().exec_async(follow_pointer);
                 }
@@ -333,9 +342,7 @@ pub fn prepare(window: &tauri::WebviewWindow) {
         mask, &elsewhere,
     ));
     // SAFETY: the event goes back unchanged.
-    std::mem::forget(unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &here)
-    });
+    std::mem::forget(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &here) });
 }
 
 #[cfg(test)]

@@ -4,9 +4,9 @@ mod clipboard;
 mod desktop;
 mod insert;
 mod keyboard;
-pub mod secrets;
 mod pill;
 mod process;
+pub mod secrets;
 mod sound;
 
 pub use super::keys::{set_recording, set_shortcut};

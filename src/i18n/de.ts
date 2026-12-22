@@ -412,7 +412,7 @@ export default {
   'Could not find microphones: {reason}': 'Mikrofone konnten nicht gefunden werden: {reason}',
   'Speak for three seconds. Nothing is saved.': 'Sprich drei Sekunden lang. Nichts wird gespeichert.',
   'It hears you. Loudest: {percent}%': 'Es hört dich. Lauteste Stelle: {percent} %',
-  'System default': 'Standard des Systems',
+  'System default': 'Systemstandard',
   'Extra speech model': 'Zusätzliches Sprachmodell',
   'Check GitHub for a new version.': 'Auf GitHub nach einer neuen Version suchen.',
   'Downloading and verifying the update…': 'Update wird geladen und geprüft …',

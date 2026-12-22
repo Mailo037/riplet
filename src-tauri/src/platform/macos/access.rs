@@ -227,7 +227,6 @@ pub fn raise(target: isize) -> bool {
     app.turn_on("AXFrontmost")
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

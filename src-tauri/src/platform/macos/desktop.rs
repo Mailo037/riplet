@@ -49,8 +49,7 @@ fn agent_file(program: &str) -> String {
 }
 
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
-    let failed =
-        |error: std::io::Error| format!("Could not change what opens at sign-in: {error}");
+    let failed = |error: std::io::Error| format!("Could not change what opens at sign-in: {error}");
     let file = launch_agent()?;
     if !enabled {
         return match std::fs::remove_file(&file) {
@@ -91,7 +90,9 @@ pub fn system_language() -> &'static str {
         .find_map(|language| {
             // For example `de-DE`.
             let language = language.to_string();
-            KNOWN.into_iter().find(|code| language.split('-').next() == Some(code))
+            KNOWN
+                .into_iter()
+                .find(|code| language.split('-').next() == Some(code))
         })
         .unwrap_or("en")
 }
@@ -103,9 +104,8 @@ fn sound() -> objc2::rc::Retained<NSString> {
 
 fn microphone() -> Permission {
     // SAFETY: takes a string and returns an NSInteger.
-    let status: isize = unsafe {
-        msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: &*sound()]
-    };
+    let status: isize =
+        unsafe { msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: &*sound()] };
     match status {
         3 => Permission::Granted,
         0 => Permission::Open,

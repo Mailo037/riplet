@@ -16,9 +16,7 @@ pub fn load(origin: &str) -> Option<String> {
 
 pub fn forget(origin: &str) -> Result<(), String> {
     match passwords::delete_generic_password(SERVICE, origin) {
-        Err(error) if error.code() != NOT_FOUND => {
-            Err("The API key could not be removed.".into())
-        }
+        Err(error) if error.code() != NOT_FOUND => Err("The API key could not be removed.".into()),
         _ => Ok(()),
     }
 }

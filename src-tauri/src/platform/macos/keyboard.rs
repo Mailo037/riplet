@@ -108,9 +108,13 @@ unsafe extern "C-unwind" fn on_event(
 }
 
 fn open_tap() -> Option<CFRetained<CFMachPort>> {
-    let mask = [CGEventType::KeyDown, CGEventType::KeyUp, CGEventType::FlagsChanged]
-        .iter()
-        .fold(0, |mask, kind| mask | 1u64 << kind.0);
+    let mask = [
+        CGEventType::KeyDown,
+        CGEventType::KeyUp,
+        CGEventType::FlagsChanged,
+    ]
+    .iter()
+    .fold(0, |mask, kind| mask | 1u64 << kind.0);
     // SAFETY: the callback has the right shape and needs no extra data.
     let tap = unsafe {
         CGEvent::tap_create(

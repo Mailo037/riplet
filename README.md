@@ -1,10 +1,10 @@
 # Riplet
 
-**Offline voice typing for Windows.**
+**Offline voice typing for Windows and Mac.**
 
-[Download Riplet for Windows x64](https://github.com/Mailo037/riplet/releases/latest) · [First-time setup](docs/getting-started.md)
+[Download Riplet](https://github.com/Mailo037/riplet/releases/latest) for Windows x64 or a Mac with Apple silicon · [First-time setup](docs/getting-started.md)
 
-Put your cursor in an email, a chat, or a document. Hold **Ctrl+Win** while speaking and release to finish. For hands-free recording, double-tap **Ctrl+Win**, then press it once or click Stop to finish. Riplet adds punctuation, removes filler words, and types the result where you left your cursor.
+Put your cursor in an email, a chat, or a document. Hold **Ctrl+Win** while speaking and release to finish. For hands-free recording, double-tap **Ctrl+Win**, then press it once or click Stop to finish. On a Mac the keys are **⌃ control** and **⌘ command**. Riplet adds punctuation, removes filler words, and types the result where you left your cursor.
 
 ![Riplet Home showing the Start dictation button and five sample dictations](docs/riplet.png)
 
@@ -51,4 +51,4 @@ Speech recognition and text cleanup run locally. Once you’ve downloaded the mo
 
 Slow PC? If you want, [your own server or an API](docs/usage.md#use-a-server-or-an-api) can do the work instead. This is off until you turn it on.
 
-[Get started on Windows](docs/getting-started.md) · [User guide](docs/usage.md) · [Development](docs/development.md)
+[Get started](docs/getting-started.md) · [User guide](docs/usage.md) · [Development](docs/development.md)
