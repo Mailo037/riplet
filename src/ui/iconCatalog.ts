@@ -16,6 +16,7 @@ export const iconCatalog = {
   chart:    { group: 'Navigation', use: 'Open Insights.', sizes: [18] },
   book:     { group: 'Navigation', use: 'Open Dictionary.', sizes: [18] },
   note:     { group: 'Navigation', use: 'Open Scratchpad.', sizes: [18] },
+  popout:   { group: 'Navigation', use: 'Open a note in its own Scratchpad window.', sizes: [16] },
   sliders:  { group: 'Navigation', use: 'Open Settings.', sizes: [18] },
   sidebar:  { group: 'Navigation', use: 'Expand or collapse the sidebar. The inner line moves with it.', sizes: [17] },
 
@@ -35,8 +36,8 @@ export const iconCatalog = {
   windows:  { group: 'Settings', use: 'Show the Windows key in a shortcut.', sizes: [18] },
   chevron:  { group: 'Settings', use: 'Open a list or expand settings. Turn up when expanded.', sizes: [16, 17] },
 
-  pin:      { group: 'Window', use: 'Keep Scratchpad on top. The outline means it is off.', sizes: [17] },
-  pinned:   { group: 'Window', use: 'Scratchpad stays on top. Select again to release it.', sizes: [17] },
+  pin:      { group: 'Window', use: 'Keep Scratchpad on top, or a note at the top of the list. The outline means it is off.', sizes: [16, 17] },
+  pinned:   { group: 'Window', use: 'Scratchpad or a note stays on top. Select again to release it.', sizes: [16, 17] },
   minimize: { group: 'Window', use: 'Minimize the main window.', sizes: [16] },
   maximize: { group: 'Window', use: 'Maximize the main window.', sizes: [16] },
   restore:  { group: 'Window', use: 'Restore the previous window size.', sizes: [16] },

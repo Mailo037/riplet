@@ -143,6 +143,15 @@ pub struct DictionaryEntry {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Note {
+    pub id: i64,
+    /// The first line with text.
+    pub title: String,
+    pub updated_at: String,
+    pub pinned: bool,
+}
+
 pub struct Storage {
     models: std::path::PathBuf,
     connection: Mutex<Connection>,
@@ -218,9 +227,25 @@ impl Storage {
             CREATE TABLE IF NOT EXISTS scratchpad (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 content TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                pinned INTEGER NOT NULL DEFAULT 0
             );",
             )
             .map_err(|error| format!("Cannot initialize local database: {error}"))?;
+        // Scratchpad used to be one text. It becomes the first note.
+        connection
+            .execute_batch(
+                "BEGIN;
+                 INSERT INTO notes (content) SELECT content FROM scratchpad;
+                 DELETE FROM scratchpad;
+                 DELETE FROM notes WHERE trim(content, char(9, 10, 13, 32)) = '';
+                 COMMIT;",
+            )
+            .map_err(|error| format!("Cannot upgrade local database: {error}"))?;
         if !connection
             .prepare("SELECT 1 FROM pragma_table_info('settings') WHERE name = 'preferences'")
             .and_then(|mut q| q.exists([]))
@@ -267,6 +292,19 @@ impl Storage {
         if !has_audio_column {
             connection
                 .execute("ALTER TABLE history ADD COLUMN audio_file TEXT", [])
+                .map_err(|error| format!("Cannot upgrade local database: {error}"))?;
+        }
+        // Early test builds had notes that could not be pinned.
+        let has_pinned_column = connection
+            .prepare("SELECT 1 FROM pragma_table_info('notes') WHERE name = 'pinned'")
+            .and_then(|mut statement| statement.exists([]))
+            .map_err(|error| format!("Cannot inspect local database: {error}"))?;
+        if !has_pinned_column {
+            connection
+                .execute(
+                    "ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+                    [],
+                )
                 .map_err(|error| format!("Cannot upgrade local database: {error}"))?;
         }
         Ok(Self {
@@ -631,26 +669,86 @@ impl Storage {
         Ok(audio)
     }
 
-    pub fn get_scratchpad(&self) -> Result<String, String> {
-        self.connection()?
-            .query_row("SELECT content FROM scratchpad WHERE id = 1", [], |row| {
-                row.get(0)
+    /// Pinned notes first, then the newest. Blank notes stay hidden and disappear at the next start.
+    pub fn list_notes(&self, query: &str) -> Result<Vec<Note>, String> {
+        let query = query.trim().to_lowercase();
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, content, updated_at, pinned FROM notes
+                 ORDER BY pinned DESC, updated_at DESC, id DESC",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                ))
             })
-            .optional()
-            .map(Option::unwrap_or_default)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        let mut notes = Vec::new();
+        for row in rows {
+            let (id, content, updated_at, pinned) = row.map_err(|error| error.to_string())?;
+            let Some(title) = content.lines().map(str::trim).find(|line| !line.is_empty()) else {
+                continue;
+            };
+            if query.is_empty() || content.to_lowercase().contains(&query) {
+                notes.push(Note {
+                    id,
+                    title: title.chars().take(120).collect(),
+                    updated_at,
+                    pinned,
+                });
+            }
+        }
+        Ok(notes)
     }
 
-    pub fn save_scratchpad(&self, content: &str) -> Result<(), String> {
+    pub fn get_note(&self, id: i64) -> Result<String, String> {
+        self.connection()?
+            .query_row(
+                "SELECT content FROM notes WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "This note no longer exists.".into())
+    }
+
+    /// Without an id this adds a note. A deleted note comes back under its old id.
+    pub fn save_note(&self, id: Option<i64>, content: &str) -> Result<i64, String> {
         if content.chars().count() > 1_000_000 {
-            return Err("The scratchpad is limited to one million characters".into());
+            return Err("A note is limited to one million characters".into());
         }
+        let connection = self.connection()?;
+        connection
+            .execute(
+                "INSERT INTO notes (id, content) VALUES (?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
+             WHERE content <> excluded.content",
+                params![id, content],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(id.unwrap_or_else(|| connection.last_insert_rowid()))
+    }
+
+    pub fn pin_note(&self, id: i64, pinned: bool) -> Result<(), String> {
         self.connection()?
             .execute(
-                "INSERT INTO scratchpad (id, content) VALUES (1, ?1)
-             ON CONFLICT(id) DO UPDATE SET content = excluded.content",
-                params![content],
+                "UPDATE notes SET pinned = ?2 WHERE id = ?1",
+                params![id, pinned],
             )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_note(&self, id: i64) -> Result<(), String> {
+        self.connection()?
+            .execute("DELETE FROM notes WHERE id = ?1", params![id])
             .map_err(|error| error.to_string())?;
         Ok(())
     }
@@ -903,13 +1001,80 @@ mod tests {
             Some("take.wav")
         );
         assert!(storage.get_history(id).is_err());
-        assert_eq!(storage.get_scratchpad().unwrap(), "");
-        storage.save_scratchpad("Idee: Release am Freitag").unwrap();
-        storage.save_scratchpad("Notiz").unwrap();
-        assert_eq!(storage.get_scratchpad().unwrap(), "Notiz");
         storage.delete_dictionary(entries[0].id).unwrap();
         assert!(storage.list_dictionary().unwrap().is_empty());
         drop(storage);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn the_old_scratchpad_becomes_the_first_note_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("notes.sqlite");
+        drop(Storage::open(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .execute("INSERT INTO scratchpad VALUES (1, 'Alte Notiz')", [])
+            .unwrap();
+        for _ in 0..2 {
+            let storage = Storage::open(&path).unwrap();
+            let notes = storage.list_notes("").unwrap();
+            assert_eq!(notes.len(), 1);
+            assert_eq!(storage.get_note(notes[0].id).unwrap(), "Alte Notiz");
+        }
+        // Once deleted, it must not come back from the old table.
+        let storage = Storage::open(&path).unwrap();
+        let id = storage.list_notes("").unwrap()[0].id;
+        storage.delete_note(id).unwrap();
+        drop(storage);
+        assert!(Storage::open(&path)
+            .unwrap()
+            .list_notes("")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn notes_are_saved_searched_deleted_and_restored() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&directory.path().join("notes.sqlite")).unwrap();
+        let trip = storage
+            .save_note(None, "\n  Ausflug\nÜber den See")
+            .unwrap();
+        let list = storage.save_note(None, "Einkauf").unwrap();
+        storage.save_note(None, " \n").unwrap();
+        assert_ne!(trip, list);
+        assert_eq!(storage.list_notes("").unwrap().len(), 2);
+        let found = storage.list_notes(" über ").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].id, found[0].title.as_str()), (trip, "Ausflug"));
+
+        assert_eq!(storage.save_note(Some(trip), "Neu").unwrap(), trip);
+        assert_eq!(storage.get_note(trip).unwrap(), "Neu");
+        storage.delete_note(trip).unwrap();
+        assert!(storage.get_note(trip).is_err());
+        assert_eq!(storage.save_note(Some(trip), "Neu").unwrap(), trip);
+        assert_eq!(storage.get_note(trip).unwrap(), "Neu");
+    }
+
+    #[test]
+    fn a_pinned_note_stays_on_top_until_it_is_let_go() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&directory.path().join("notes.sqlite")).unwrap();
+        let old = storage.save_note(None, "Old").unwrap();
+        let new = storage.save_note(None, "New").unwrap();
+        let order = || {
+            let notes = storage.list_notes("").unwrap();
+            notes.iter().map(|n| (n.id, n.pinned)).collect::<Vec<_>>()
+        };
+        storage.pin_note(old, true).unwrap();
+        storage.save_note(Some(new), "Newer").unwrap();
+        assert_eq!(order(), [(old, true), (new, false)]);
+        // Writing in a pinned note keeps it pinned.
+        storage.save_note(Some(old), "Old, but longer").unwrap();
+        assert_eq!(order(), [(old, true), (new, false)]);
+        storage.pin_note(old, false).unwrap();
+        storage.save_note(Some(new), "Newest").unwrap();
+        assert!(order().iter().all(|(_, pinned)| !pinned));
     }
 }

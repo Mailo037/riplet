@@ -3,6 +3,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 
 export interface Review {
   id: string;
@@ -35,6 +36,13 @@ export interface HistoryEntry {
 export interface HomeHistory {
   entries: HistoryEntry[];
   counts: [date: string, words: number][];
+}
+
+export interface Note {
+  id: number;
+  title: string;
+  updated_at: string;
+  pinned: boolean;
 }
 
 export interface DictionaryEntry {
@@ -132,8 +140,9 @@ export const api = {
     getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === 'drop') callback(payload.paths);
     }),
+  // Only the window that was written in may get the words, and a plain `listen` hears all of them.
   onScratchpadInsert: (callback: (text: string) => void) =>
-    listen<string>('scratchpad-insert', ({ payload }) => callback(payload)),
+    getCurrentWebviewWindow().listen<string>('scratchpad-insert', ({ payload }) => callback(payload)),
   onHistoryChange: (callback: () => void) => listen('history-changed', callback),
   onSettingsChange: (callback: () => void) => listen('settings-changed', callback),
   onDictionaryChange: (callback: () => void) => listen('dictionary-changed', callback),
@@ -159,8 +168,20 @@ export const api = {
   reprocessHistory: (id: number) => invoke<void>('reprocess_history', { id }),
   listRecoverable: () => invoke<RecoverableRecording[]>('list_recoverable_recordings'),
   retryRecording: (name: string) => invoke<void>('retry_recording', { name }),
-  getScratchpad: () => invoke<string>('get_scratchpad'),
-  saveScratchpad: (content: string) => invoke<void>('save_scratchpad', { content }),
+  listNotes: (query: string) => invoke<Note[]>('list_notes', { query }),
+  getNote: (id: number) => invoke<string>('get_note', { id }),
+  saveNote: (id: number | null, content: string) => invoke<number>('save_note', { id, content }),
+  pinNote: (id: number, pinned: boolean) => invoke<void>('pin_note', { id, pinned }),
+  deleteNote: (id: number) => invoke<void>('delete_note', { id }),
+  // False if the note is open in another window. With `focus` that window comes to the front.
+  claimNote: (id: number | null, focus = false) => invoke<boolean>('claim_note', { id, focus }),
+  windowNote: () => invoke<number | null>('window_note'),
+  openNoteWindow: (note: number | null) => invoke<void>('open_note_window', { note }),
+  onNotesChange: (callback: (change: { by: string; deleted: number | null }) => void) =>
+    listen<{ by: string; deleted: number | null }>('notes-changed', ({ payload }) => callback(payload)),
+  // Without a language the text is improved, not translated.
+  rewriteText: (text: string, language: string | null) => invoke<string>('rewrite_text', { text, language }),
+  cancelRewrite: () => invoke<void>('cancel_rewrite'),
   openScratchpad: () => invoke<void>('open_scratchpad'),
   listDictionary: () => invoke<DictionaryEntry[]>('list_dictionary'),
   upsertDictionary: (phrase: string, replacement: string) =>

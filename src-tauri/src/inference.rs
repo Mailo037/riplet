@@ -590,6 +590,37 @@ fn split_transcript(mut raw: &str, max_bytes: usize) -> Vec<&str> {
     chunks
 }
 
+/// Small models drop blank lines, so every paragraph is a request of its own.
+fn by_paragraph(
+    text: &str,
+    mut rewrite: impl FnMut(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    text.split("\n\n")
+        .map(|part| {
+            if part.trim().is_empty() {
+                Ok(part.to_owned())
+            } else {
+                rewrite(part)
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|parts| parts.join("\n\n"))
+}
+
+impl LlamaServer {
+    pub fn rewrite(
+        mut self,
+        text: &str,
+        cancelled: &AtomicBool,
+        make_prompt: impl Fn(&str) -> String,
+    ) -> Result<String, String> {
+        by_paragraph(text, |part| {
+            let result = self.refine_prompt(&make_prompt(part), cancelled)?;
+            checked_text(without_added_quotes(part, &result))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,6 +639,16 @@ mod tests {
             without_added_quotes("yes and no", r#""Yes" and "no""#),
             r#""Yes" and "no""#
         );
+    }
+
+    #[test]
+    fn paragraphs_keep_their_blank_lines() {
+        let upper = |part: &str| Ok(part.to_uppercase());
+        assert_eq!(
+            by_paragraph("one\ntwo\n\n\n\nthree", upper).unwrap(),
+            "ONE\nTWO\n\n\n\nTHREE"
+        );
+        assert!(by_paragraph("one\n\ntwo", |_| Err("no".into())).is_err());
     }
 
     #[test]

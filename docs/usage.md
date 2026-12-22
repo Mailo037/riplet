@@ -16,6 +16,8 @@ In **Settings → Recording**, choose a microphone and language. **Auto-detect**
 
 Press **Esc** to cancel during recording. Pause and resume from the small bar or Scratchpad. Hold the small bar and drag it to any edge or corner of the screen; it stays there and stands upright on the left and right. The live transcript appears in the small bar. On Home, the start button changes to **Stop dictation**. Each recording can contain up to 30 minutes of audio. The timer stops while paused. **Lower other audio** turns down active playback on the default output while recording. Playback returns to its previous volume on pause or stop, unless you adjusted it yourself.
 
+If the speech engine stops during a recording, Riplet restarts it and transcribes the whole recording again.
+
 ## Write and insert text
 
 **Settings → Writing** controls the following options.
@@ -37,7 +39,7 @@ Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter se
 
 - **Dictionary → Words** pairs spoken phrases with preferred spellings.
 - **Dictionary → Snippets** stores exact text up to 10,000 characters. Say the trigger alone, for example “my signature”. Links and line breaks stay intact.
-- **Scratchpad** saves drafts automatically. Pin it to keep it above other windows. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
+- **Scratchpad** keeps your notes and saves them as you write. Open the list to switch or search (**Ctrl+F**), and press **+** or **Ctrl+N** for a new note. Move over a note in the list to pin it to the top, delete it or open it in a window of its own. **Ctrl+Shift+N** opens one more blank window. A note is open in one window at a time. A deleted note can be brought back for a few seconds. Dictated words appear at the cursor while you speak. Select text and choose **Improve** to correct and smooth it. With **Translate to** turned on in Settings, you can translate the selection too, and the small arrow next to it offers more languages. Check translations into a language you do not speak: small text models get some of them wrong. Both run on your PC and can be undone. Pin the window to keep it above others. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
 
 ## Review and recover text
 

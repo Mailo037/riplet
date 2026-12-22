@@ -274,10 +274,6 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .sticky-tooltip-label { display: block; transition: transform var(--calm) var(--ease), opacity var(--quick); }
 .sticky-tooltip-label.no-anim { transition: none; }
 
-/* Scratchpad window */
-.notes { display: flex; flex-direction: column; background: var(--surface); padding: var(--s4) var(--s2) var(--s2) var(--s4); }
-.notes textarea { flex: 1; width: 100%; padding: 0 var(--s2) 0 0; resize: none; outline: 0; font-size: var(--read); line-height: 1.6; }
-
 /* The pill above the taskbar. Its window is see-through and bigger than the pill. */
 [data-view='overlay'], [data-view='overlay'] body, [data-view='overlay'] #root { background: transparent; }
 .overlay { position: absolute; display: flex; align-items: flex-end; justify-content: center; padding: var(--s2); user-select: none; cursor: default; }

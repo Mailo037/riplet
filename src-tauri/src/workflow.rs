@@ -102,11 +102,11 @@ fn insert_text(
     text: &str,
     method: &str,
 ) -> Result<(), String> {
-    if is_scratch(app, target) {
-        app.emit_to("scratchpad", "scratchpad-insert", text)
-            .map_err(|e| e.to_string())
-    } else {
-        windows::insert(target, text, method)
+    match scratchpad::label_of(app, target) {
+        Some(label) => app
+            .emit_to(label, "scratchpad-insert", text)
+            .map_err(|e| e.to_string()),
+        None => windows::insert(target, text, method),
     }
 }
 
@@ -356,16 +356,13 @@ impl DictationManager {
         match action {
             Action::PasteLast(target) => {
                 let text = self.storage.last_dictation()?;
-                if is_scratch(app, target) {
-                    app.emit_to("scratchpad", "scratchpad-insert", text)
-                        .map_err(|e| e.to_string())
+                let method = self.storage.get_settings()?.paste_method.clone();
+                let target = if is_scratch(app, target) {
+                    target
                 } else {
-                    windows::insert(
-                        windows::insertion_target(target),
-                        &text,
-                        &self.storage.get_settings()?.paste_method,
-                    )
-                }
+                    windows::insertion_target(target)
+                };
+                insert_text(app, target, &text, &method)
             }
             Action::Start(t) | Action::Toggle(t) => self.start_task(app, t, Task::Dictate),
             Action::Edit(t) => self.start_task(app, t, Task::Edit(String::new())),
@@ -376,19 +373,7 @@ impl DictationManager {
 }
 
 pub(super) fn is_scratch(app: &tauri::AppHandle, target: isize) -> bool {
-    #[cfg(windows)]
-    {
-        target != 0
-            && app
-                .get_webview_window("scratchpad")
-                .and_then(|w| w.hwnd().ok())
-                .is_some_and(|h| h.0 as isize == target)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (app, target);
-        false
-    }
+    scratchpad::label_of(app, target).is_some()
 }
 
 fn show_main(app: &tauri::AppHandle) {
@@ -531,6 +516,61 @@ fn process_file(
     }
     manager.worker_running.store(false, Ordering::Release);
     result
+}
+
+static REWRITE_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn cancel_rewrite() {
+    REWRITE_CANCELLED.store(true, Ordering::Release);
+}
+
+/// Improves text that is selected in Scratchpad, or translates it when there is a `language`,
+/// for example "Spanish". Nothing is saved here.
+pub(super) async fn rewrite_text(
+    state: tauri::State<'_, Arc<DictationManager>>,
+    text: String,
+    language: Option<String>,
+) -> Result<String, String> {
+    if text.trim().is_empty() || text.chars().count() > 4000 {
+        return Err("Select up to 4,000 characters.".into());
+    }
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut settings = manager.storage.get_settings()?;
+        if language.is_some() {
+            if let Some(path) = crate::model_config::preferred_translation_model(&settings) {
+                settings.text_model_path = Some(path);
+            }
+        }
+        {
+            // A dictation and this share the graphics card, so only one runs at a time.
+            let _lock = manager.controls.lock().map_err(|e| e.to_string())?;
+            let phase = manager.snapshot.lock().map_err(|e| e.to_string())?.phase;
+            if !matches!(
+                phase,
+                Phase::Idle | Phase::Completed | Phase::Error | Phase::Cancelled
+            ) || manager.worker_running.swap(true, Ordering::AcqRel)
+            {
+                return Err("Riplet is still busy. Try again shortly.".into());
+            }
+        }
+        REWRITE_CANCELLED.store(false, Ordering::Release);
+        streaming::release_warm_server();
+        let result = (|| {
+            LlamaServer::start(&settings, &REWRITE_CANCELLED)?.rewrite(
+                &text,
+                &REWRITE_CANCELLED,
+                |chunk| match &language {
+                    Some(language) => prompt::translate_into(chunk, language),
+                    None => prompt::edit(chunk, prompt::IMPROVE),
+                },
+            )
+        })();
+        manager.worker_running.store(false, Ordering::Release);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 pub(super) async fn import_audio(

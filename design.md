@@ -45,3 +45,13 @@ Insights is drawn, not photographed. Every day is a tree, and streak, time of da
   - **Place**: hold it and drag it to an edge or corner. It turns while you drag. At the left and right edge it stands upright: buttons in a column at the edge, text beside it, step names turned. Problems stay level.
   - **Words**: say the step in the middle ("Paused", "Cleaning up"). The transcript stays, but dimmed. After typing, only a small check and "Done" are left. A problem shows its text first, then retry and close on the right.
 - The app icon has a soft fade. Feature photos fade behind text for contrast. Show at most one photo per page and hide it while editing the dictionary.
+
+## Scratchpad
+Scratchpad is a sheet of its own, not a page of the main window. No logo, no title, no cards.
+- **Photo**: it fills the window. It is sharp while the sheet is empty and blurs away as soon as there is text. An empty sheet is dark in both themes, a written one follows the theme.
+- **Words**: they appear at the cursor in italics while you speak, blur while Riplet works and come back sharp in their final form. Improved and translated text does the same.
+- **Bar**: one bar with the orange button in the middle. Its neighbours change with it: copy and delete, or pause and cancel. Alone, the button has no bar behind it.
+- **Above the bar**: one thing at a time, either a message or what can be done with the selected text. Only problems of a dictation that began in this window are shown.
+- **Notes**: the list lies on the blurred photo and replaces the sheet. In a wide window both fit next to each other. What can be done with a note appears on its row, and a set pin stays visible.
+- **Windows**: every note can have its own window. A note is open in one window only.
+- **Smoothness**: never blur or fade the whole window live. The blurred photo is a small file, and only its opacity changes.
