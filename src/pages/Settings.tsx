@@ -7,6 +7,7 @@ import { formatBytes } from '../format';
 import { useMicrophone, type useAppUpdate, type ModelDownloads, type SettingsStore, type Theme } from '../hooks';
 import { api, desktopAvailable, errorMessage, type ModelOption, type Settings } from '../ipc';
 import { languageLabel, languageOptions, languages } from '../languages';
+import { onPhone, shortcutLabel } from '../platform';
 import { Button, Notice, Reveal, Segments, Select, Setting, Toggle } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
 import { Icon, type IconName } from '../ui/Icon';
@@ -23,7 +24,7 @@ const sections: { id: SettingsSection; label: Text; icon: IconName }[] = [
   { id: 'models', label: 'Models', icon: 'chip' },
   { id: 'look', label: 'General', icon: 'sun' },
 ];
-const shortcuts = ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((value) => ({ value, label: value }));
+const shortcuts = ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((value) => ({ value, label: shortcutLabel(value) }));
 const shortcutModes: { value: Settings['shortcut_mode']; label: Text }[] = [
   { value: 'toggle', label: 'Tap to toggle' },
   { value: 'hold', label: 'Hold to talk' },
@@ -37,6 +38,10 @@ const WARM_ALWAYS = 525_600;
 const warmTimes = () => [0, 2, 5, 10, WARM_ALWAYS].map((minutes) => ({
   value: String(minutes), label: minutes === 0 ? t('Off') : minutes === WARM_ALWAYS ? t('Always') : t('{count} minutes', { count: minutes }),
 }));
+
+function modelIcon(id: string): IconName {
+  return /nemotron|parakeet/.test(id) ? 'nvidia' : /whisper/.test(id) ? 'openai' : /qwen/.test(id) ? 'qwen' : 'chip';
+}
 
 type SettingsProps = { settings: Settings; save: SettingsStore['save'] };
 
@@ -90,16 +95,26 @@ function Language({ settings, save, downloads }: SettingsProps & { downloads: Mo
   </>;
 }
 
+function Shortcut({ settings, save }: SettingsProps) {
+  const [offer, setOffer] = useState<{ choices: string[]; works: boolean } | null>(null);
+  useEffect(() => {
+    if (desktopAvailable) api.getShortcuts().then(setOffer).catch(() => undefined);
+  }, []);
+  return <Setting title={t('Shortcut')} detail={offer && !offer.works && <span role="alert">{t('Your desktop does not let apps listen for shortcuts. Add one in its settings that runs riplet --toggle.')}</span>}>
+    <Select label={t('Shortcut')} value={settings.shortcut} options={shortcuts.filter(({ value }) => !offer || offer.choices.includes(value))} onChange={(value) => void save('shortcut', value)} />
+  </Setting>;
+}
+
 function Recording({ settings, save, downloads }: SettingsProps & { downloads: ModelDownloads }) {
   const { options, testing, result, error, test, reset } = useMicrophone(settings.microphone);
   return <div className="settings-panel">
     <Notice danger message={error} />
     <div className="stack">
       <Language settings={settings} save={save} downloads={downloads} />
-      <Setting title={t('Shortcut')}><Select label={t('Shortcut')} value={settings.shortcut} options={shortcuts} onChange={(value) => void save('shortcut', value)} /></Setting>
+      {!onPhone && <><Shortcut settings={settings} save={save} />
       <Setting title={t('How to record')} detail={settings.shortcut_mode === 'hybrid' ? t('Hold to talk. Double-tap to keep recording, then tap once to stop.') : t('Press Esc to cancel.')}>
         <Select label={t('How to record')} value={settings.shortcut_mode} options={shortcutModes.map((mode) => ({ ...mode, label: t(mode.label) }))} onChange={(value) => void save('shortcut_mode', value)} />
-      </Setting>
+      </Setting></>}
     </div>
     <div className="stack">
       <Setting title={t('Microphone')} detail={result && <span role="status">{result}</span>}>
@@ -112,6 +127,27 @@ function Recording({ settings, save, downloads }: SettingsProps & { downloads: M
         <Toggle label={t('Lower other audio')} on={settings.duck_audio} onChange={(on) => void save('duck_audio', on)} />
       </Setting>
     </div>
+    {!onPhone && <section className="settings-group" aria-label={t('Dictation bar')}>
+      <h2>{t('Dictation bar')}</h2>
+      <div className="stack">
+        <Setting title={t('Bar position')} detail={t('You can also hold the bar and drag it to an edge or corner.')}>
+          <Select label={t('Bar position')} value={settings.overlay_dock} onChange={(dock) => void save('overlay_dock', dock)} options={[
+            { value: 'bottom', label: t('Bottom') }, { value: 'bottom-left', label: t('Bottom left') }, { value: 'bottom-right', label: t('Bottom right') },
+            { value: 'left', label: t('Left') }, { value: 'right', label: t('Right') },
+            { value: 'top', label: t('Top') }, { value: 'top-left', label: t('Top left') }, { value: 'top-right', label: t('Top right') },
+          ]} />
+        </Setting>
+        <Setting title={t('Show text preview')} detail={t('Show what you say in the bar as you speak.')}>
+          <Toggle label={t('Show text preview')} on={settings.overlay_preview} onChange={(on) => void save('overlay_preview', on)} />
+        </Setting>
+        <Setting title={t('Compact bar')} detail={t('Use less space and hide the timer.')}>
+          <Toggle label={t('Compact bar')} on={settings.compact_overlay} onChange={(on) => void save('compact_overlay', on)} />
+        </Setting>
+        <Setting title={t('Show the bar in full screen')}>
+          <Toggle label={t('Show the bar in full screen')} on={settings.overlay_over_fullscreen} onChange={(on) => void save('overlay_over_fullscreen', on)} />
+        </Setting>
+      </div>
+    </section>}
   </div>;
 }
 
@@ -122,26 +158,26 @@ function Writing({ settings, save, needsText, openModels, showStyles }: Settings
       <Setting title={t('Fast mode')} detail={t('Skip text cleanup.')}>
         <Toggle label={t('Fast mode')} on={settings.fast_mode} onChange={(on) => void save('fast_mode', on)} />
       </Setting>
-      <Setting title={t('Insert text')} detail={settings.paste_method === 'clipboard' && t('Requires an empty or plain-text clipboard. Riplet restores it after pasting.')}>
+      {!onPhone && <><Setting title={t('Insert text')} detail={settings.paste_method === 'clipboard' && t('Requires an empty or plain-text clipboard. Riplet restores it after pasting.')}>
         <Select label={t('Insert text')} value={settings.paste_method} options={[{ value: 'direct', label: t('Type directly') }, { value: 'clipboard', label: t('Paste from clipboard') }]} onChange={(value) => void save('paste_method', value)} />
       </Setting>
-      <Setting title={t('Paste last dictation')}><kbd>Ctrl+Alt+Shift+V</kbd></Setting>
+      <Setting title={t('Paste last dictation')}><kbd>{shortcutLabel('Ctrl+Alt+Shift+V')}</kbd></Setting></>}
     </div>
-    <section className="settings-group" aria-label={t('Voice shortcuts')}>
+    {!onPhone && <><section className="settings-group" aria-label={t('Voice shortcuts')}>
       <h2>{t('Voice shortcuts')}</h2>
       <Notice message={needsText && t('Translation and voice editing need a local text model.')} action={<Button onClick={openModels}>{t('Get model')}</Button>} />
       <div className="stack">
-        <Setting title={<>{t('Translate to')} <span className="badge">{t('Beta')}</span></>} detail={settings.translation !== 'off' && <><kbd>Ctrl+Alt+Shift+T</kbd> {t('Check names and numbers in the preview.')}</>}>
+        <Setting title={<>{t('Translate to')} <span className="badge">{t('Beta')}</span></>} detail={settings.translation !== 'off' && <><kbd>{shortcutLabel('Ctrl+Alt+Shift+T')}</kbd> {t('Check names and numbers in the preview.')}</>}>
           <Select label={t('Translate to')} value={settings.translation} options={[{ value: 'off', label: t('Off') }, { value: 'en', label: languageLabel('en-US') }, { value: 'de', label: languageLabel('de-DE') }]} onChange={(value) => void save('translation', value)} />
         </Setting>
-        <Setting title={<>{t('Voice editing')} <span className="badge">{t('Beta')}</span></>} detail={settings.voice_edit && <><kbd>Ctrl+Alt+Shift+E</kbd> {t('Approving the preview replaces the selected text.')}</>}>
+        <Setting title={<>{t('Voice editing')} <span className="badge">{t('Beta')}</span></>} detail={settings.voice_edit && <><kbd>{shortcutLabel('Ctrl+Alt+Shift+E')}</kbd> {t('Approving the preview replaces the selected text.')}</>}>
           <Toggle label={t('Voice editing')} on={settings.voice_edit} onChange={(on) => void save('voice_edit', on)} />
         </Setting>
       </div>
     </section>
     <SettingsDetails title={<>{t('App styles')} <span className="badge">{t('Beta')}</span></>} initiallyOpen={showStyles} summary={rules ? t('{count} rules', { count: rules }) : undefined}>
       <AppStyles settings={settings} save={save} />
-    </SettingsDetails>
+    </SettingsDetails></>}
   </div>;
 }
 
@@ -164,7 +200,7 @@ function Privacy({ settings, save, showCards, onHideCards }: SettingsProps & { s
   return <div className="settings-panel">
     <FeatureCard show={showCards} onHide={onHideCards} image="/cards/card-moss.jpg"
       title={t('Private by nature.')} description={settings.speech_server.on || settings.text_server.on
-        ? t('Your history stays on this PC. What you dictate goes to the server you chose.') : t('Your recordings and history stay on this PC.')} />
+        ? t('Your history stays on this device. What you dictate goes to the server you chose.') : t('Your recordings and history stay on this device.')} />
     <div className="stack">
       <Setting title={t('Keep dictations')} detail={t('When text expires, its audio is deleted too.')}>
         <Select label={t('Keep dictations')} value={String(settings.history_days)} options={retention()} onChange={(value) => void changeLimit('history_days', value)} />
@@ -231,14 +267,14 @@ function Models({ settings, store, downloads, save, setup, showCards }: { settin
       const installed = model.installed && (model !== current || valid);
       const size = formatBytes(model.size);
       return {
-        value: model.id, label: model.label,
-        detail: translate(model.detail) + (model.recommended ? ` · ${t('Recommended')}` : ''),
-        action: installed ? (model === current ? size : `${t('Use')} · ${size}`) : t('Download {size}', { size }),
+        value: model.id, label: model.label, icon: modelIcon(model.id),
+        tooltip: translate(model.detail) + (model.recommended ? ` · ${t('Recommended')}` : ''),
+        action: (installed ? size : <><Icon name="download" size={14} /><span aria-label={t('Download {size}', { size })}>{size}</span></>) as ReactNode,
         disabled: !installed && !downloads.listening,
       };
     });
     if (valid && !current) choices.push({
-      value: 'custom', label: path.split(/[\\/]/).pop() || t('Own file'), detail: t('Own file'), action: '', disabled: false,
+      value: 'custom', label: path.split(/[\\/]/).pop() || t('Own file'), icon: 'chip', tooltip: t('Own file'), action: undefined, disabled: false,
     });
     return <Setting title={title} detail={detail}>
       <Select label={title} options={choices} value={valid ? current?.id ?? 'custom' : ''}
@@ -280,7 +316,7 @@ function Models({ settings, store, downloads, save, setup, showCards }: { settin
       </SettingsDetails>
       <SettingsDetails title={t('Engines')} summary={hardware}>
         <div className="stack">
-          <Setting title={t('Hardware')} detail={
+          {!onPhone && <Setting title={t('Hardware')} detail={
             !desktopAvailable ? t('Available in the desktop app') : !engines ? t('Checking') : enginesReady ? <>
               {t('Speech')} · {engines.speech.backend ?? t('Custom')}<br />{t('Text')} · {engines.text.backend ?? t('Custom')}
               {gpu && <><br />{t('If dictation stalls, switch to CPU.')}</>}
@@ -290,20 +326,20 @@ function Models({ settings, store, downloads, save, setup, showCards }: { settin
               <Button disabled={busy} onClick={() => void downloads.install(!!gpu)}>{gpu ? t('Use CPU') : enginesReady ? t('Detect GPU') : t('Install')}</Button>
               {!enginesReady && !gpu && <Button disabled={busy} onClick={() => void downloads.install(true)}>{t('CPU only')}</Button>}
             </div>}
-          </Setting>
+          </Setting>}
           <Setting title={<>{t('Keep models loaded')} <span className="badge">{t('Beta')}</span></>} detail={settings.warm_minutes === WARM_ALWAYS ? t('Every dictation starts at once, even the first one. Uses extra memory all the time.') : t('Keeps the models ready between dictations. Uses extra memory.')}>
             <Select label={t('Keep models loaded')} value={String(settings.warm_minutes)} options={warmTimes()} onChange={(value) => void save('warm_minutes', Number(value))} />
           </Setting>
         </div>
       </SettingsDetails>
-      <SettingsDetails title={t('Own files')}>
+      {!onPhone && <SettingsDetails title={t('Own files')}>
         <div className="stack">
           <PathField disabled={busy} label={t('Speech model')} value={settings.speech_model_path ?? ''} onSave={(value) => void save('speech_model_path', value || null)} />
           <PathField disabled={busy} label={t('Text model')} value={settings.text_model_path ?? ''} onSave={(value) => void save('text_model_path', value || null)} />
           <PathField disabled={busy} label={t('Speech engine')} value={settings.asr_binary} onSave={(value) => void save('asr_binary', value)} />
           <PathField disabled={busy} label={t('Text engine')} value={settings.llama_binary} onSave={(value) => void save('llama_binary', value)} />
         </div>
-      </SettingsDetails>
+      </SettingsDetails>}
     </div>
   </div>;
 }
@@ -326,9 +362,9 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
       <div className="stack">
         {activeSettings && <Setting title={t('App language')} detail={t('For menus, buttons and messages.')}>
           <Select label={t('App language')} value={activeSettings.app_language} onChange={(value) => void save('app_language', value)}
-            options={[{ value: 'system', label: t('Like Windows') }, ...appLanguages.map(({ code, name }) => ({ value: code, label: name }))]} />
+            options={[{ value: 'system', label: t('Like the system') }, ...appLanguages.map(({ code, name }) => ({ value: code, label: name }))]} />
         </Setting>}
-        <Setting title={t('Theme')}><Segments label={t('Theme')} value={theme} onChange={onTheme} options={[{ value: 'system', label: t('Like Windows') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} /></Setting>
+        <Setting title={t('Theme')}><Segments label={t('Theme')} value={theme} onChange={onTheme} options={[{ value: 'system', label: t('Like the system') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} /></Setting>
         <Setting title={t('Show feature cards')} detail={t('On Home and in Dictionary, Privacy and Models.')}>
           <Toggle label={t('Show feature cards')} on={showCards} onChange={onShowCards} />
         </Setting>
@@ -336,39 +372,18 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
           <Button onClick={onIntroduction}>{t('Open')}</Button>
         </Setting>
       </div>
-      {activeSettings && <div className="stack">
-          <Setting title={t('Start with Windows')} detail={t('Open in the background at sign-in. Use the tray icon to quit.')}>
-            <Toggle label={t('Start with Windows')} on={activeSettings.autostart} onChange={(on) => void save('autostart', on)} />
+      {activeSettings && !onPhone && <div className="stack">
+          <Setting title={t('Open at sign-in')} detail={t('Riplet waits in the background. Use its small icon near the clock to quit.')}>
+            <Toggle label={t('Open at sign-in')} on={activeSettings.autostart} onChange={(on) => void save('autostart', on)} />
           </Setting>
       </div>}
       <div className="stack">
         <Setting title={'Riplet ' + version} detail={<span role="status">{appUpdate.message}</span>}>
           <Button disabled={!desktopAvailable || appUpdate.busy || (appUpdate.available && !canInstall)} onClick={appUpdate.run}>
-            {appUpdate.available ? t('Install and restart') : t('Check for updates')}
+            {appUpdate.available ? onPhone ? t('Download') : t('Install and restart') : t('Check for updates')}
           </Button>
         </Setting>
       </div>
-      {activeSettings && <section className="settings-group" aria-label={t('Dictation bar')}>
-        <h2>{t('Dictation bar')}</h2>
-        <div className="stack">
-          <Setting title={t('Show text preview')} detail={t('Show what you say in the bar as you speak.')}>
-            <Toggle label={t('Show text preview')} on={activeSettings.overlay_preview} onChange={(on) => void save('overlay_preview', on)} />
-          </Setting>
-          <Setting title={t('Compact bar')} detail={t('Use less space and hide the timer.')}>
-            <Toggle label={t('Compact bar')} on={activeSettings.compact_overlay} onChange={(on) => void save('compact_overlay', on)} />
-          </Setting>
-          <Setting title={t('Bar position')} detail={t('You can also hold the bar and drag it to an edge or corner.')}>
-            <Select label={t('Bar position')} value={activeSettings.overlay_dock} onChange={(dock) => void save('overlay_dock', dock)} options={[
-              { value: 'bottom', label: t('Bottom') }, { value: 'bottom-left', label: t('Bottom left') }, { value: 'bottom-right', label: t('Bottom right') },
-              { value: 'left', label: t('Left') }, { value: 'right', label: t('Right') },
-              { value: 'top', label: t('Top') }, { value: 'top-left', label: t('Top left') }, { value: 'top-right', label: t('Top right') },
-            ]} />
-          </Setting>
-          <Setting title={t('Show the bar in full screen')}>
-            <Toggle label={t('Show the bar in full screen')} on={activeSettings.overlay_over_fullscreen} onChange={(on) => void save('overlay_over_fullscreen', on)} />
-          </Setting>
-        </div>
-      </section>}
     </div>;
     if (!activeSettings) return null;
     switch (section) {

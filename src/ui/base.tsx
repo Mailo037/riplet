@@ -32,18 +32,19 @@ export function Setting({ title, detail, children, wide = false }: { title: Reac
   return <div className={`tile setting ${wide ? 'wide' : ''}`}><div className="setting-text"><span>{title}</span>{detail && <small>{detail}</small>}</div>{children}</div>;
 }
 
-interface SelectOption<T> { value: T; label: string; detail?: string; action?: string; disabled?: boolean }
+interface SelectOption<T> { value: T; label: string; icon?: IconName; tooltip?: string; action?: ReactNode; disabled?: boolean }
 
 export function Select<T extends string>({ label, value, options, onChange, disabled, placeholder }: {
   label: string; value: T; options: SelectOption<T>[]; onChange: (value: T) => void; disabled?: boolean; placeholder?: string;
 }) {
-  const selected = options.find((option) => option.value === value)?.label ?? placeholder ?? value;
+  const current = options.find((option) => option.value === value);
+  const selected = current?.label ?? placeholder ?? value;
   const { openMenu } = useLayers();
   return <button type="button" className="button select" aria-label={label} aria-description={selected} aria-haspopup="menu" disabled={disabled} onClick={(event) => {
     openMenu(options.map(({ value: next, ...option }) => ({
       ...option, checked: next === value, run: () => { if (next !== value) onChange(next); },
     })), event.currentTarget.getBoundingClientRect());
-  }}><span>{selected}</span><Icon name="chevron" size={16} /></button>;
+  }}>{current?.icon && <Icon name={current.icon} size={16} />}<span>{selected}</span><Icon name="chevron" size={16} /></button>;
 }
 
 export function Toggle({ label, on, onChange, disabled }: { label: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {

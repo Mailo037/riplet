@@ -76,7 +76,7 @@ impl Drop for SpeechStream {
 
 struct Server {
     child: std::process::Child,
-    _tree: crate::process::ProcessTree,
+    _tree: crate::platform::ProcessTree,
     port: u16,
     key: String,
     model: String,
@@ -102,7 +102,7 @@ pub fn release_warm_server() {
     }
 }
 
-/// Called by the desktop watcher even when no further recordings start.
+/// Called regularly, even when no further recordings start.
 pub fn expire_warm_server() {
     if let Some(cache) = WARM_SERVER.get() {
         if let Ok(mut slot) = cache.lock() {
@@ -567,11 +567,6 @@ fn acquire_server(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
     // Riplet sends a single microphone stream. The managed server defaults
     // to batching concurrent clients and warming up with synthetic audio.
     // An idle connection holds an HTTP thread for 5 seconds. With only 2 of
@@ -582,15 +577,15 @@ fn acquire_server(
             "--threads",
             "4",
             "--asr.backend.threads",
-            "2",
+            // A phone needs more of its slower cores to keep up with the voice.
+            if crate::platform::PHONE { "4" } else { "2" },
         ]);
     }
     runtime.select_device(&mut command);
     drop(listener);
-    let child = command
-        .spawn()
+    let child = crate::platform::spawn(&mut command)
         .map_err(|e| format!("Could not start the local speech engine: {e}"))?;
-    let tree = match crate::process::ProcessTree::attach(&child) {
+    let tree = match crate::platform::ProcessTree::attach(&child) {
         Ok(tree) => tree,
         Err(error) => {
             let mut child = child;

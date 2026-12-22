@@ -32,7 +32,7 @@ function WordRow({ entry, editing, onEdit, onCopy, onDelete, onGone }: { entry: 
         <div className="row-main words"><span className="word-from">{entry.phrase}</span><Icon name="arrow" size={16} /><strong className="row-text">{entry.replacement}</strong>{!entry.enabled && <span className="badge">{t('Off')}</span>}</div>
         <div className="row-actions">
           <IconButton icon="pencil" label={t('Edit')} onClick={onEdit} />
-          <IconButton icon="trash" label={t('Delete')} onClick={() => void remove()} />
+          <IconButton className="remove" icon="trash" label={t('Delete')} onClick={() => void remove()} />
         </div>
       </div>
     </article>

@@ -129,7 +129,7 @@ g:hover > .ray { stroke: var(--ink); }
 .lily-pad { position: relative; display: grid; place-items: center; max-width: 100%; height: calc(34px + 18px * var(--used)); padding: 0 calc(18px + 12px * var(--used)); color: #fff; font-size: calc(12px + 5px * var(--used)); font-weight: 600; transition: transform var(--calm) var(--ease); animation: float 5s ease-in-out infinite alternate; }
 .lily-pad:nth-child(3n + 1) { animation-delay: -2s; margin-top: 10px; }
 .lily-pad:nth-child(3n) { animation-delay: -4s; margin-bottom: 10px; }
-.lily-pad:focus-visible { box-shadow: 0 0 0 2px var(--ink); border-radius: var(--radius); }
+.lily-pad:focus-visible { border-radius: var(--radius); }
 @keyframes float { from { translate: 0 -2px; } to { translate: 2px 2px; } }
 .lily-pad:hover { transform: scale(1.05); animation-play-state: paused; }
 .lily-pad:active { transform: scale(.98); }

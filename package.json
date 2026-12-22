@@ -1,7 +1,7 @@
 {
   "name": "riplet",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "scripts": {
     "desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 dev",
@@ -14,7 +14,7 @@
     "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "package:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 package && node scripts/update-manifest.mjs"
+    "package:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 package && node scripts/update-manifest.mjs src-tauri/target/release/bundle/nsis windows-x86_64"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",

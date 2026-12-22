@@ -1,3 +1,4 @@
+import './keyboardBridge';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/figtree/wght.css';
@@ -8,16 +9,22 @@ import { loadLanguage, useLanguage } from './i18n';
 import { api, desktopAvailable } from './ipc';
 import { Overlay } from './Overlay';
 import { Scratchpad } from './Scratchpad';
+import { Keyboard } from './Keyboard';
+import { followBars, isMac, onPhone, platform } from './platform';
 import { useStickyTooltips } from './stickyTooltips';
 import { LayersProvider } from './ui/layers';
 import './tokens.css';
 import './styles.css';
+import './phone.css';
 
 // Each window opens its own address, so the view never changes while it runs.
 const view = window.location.hash.slice(2);
-if (view === 'overlay') document.documentElement.dataset.view = 'overlay';
-// The small bar is always dark, so it can be seen on any app.
-if (view === 'overlay') document.documentElement.dataset.theme = 'dark';
+const bar = view === 'overlay' || view === 'keyboard';
+document.documentElement.dataset.platform = platform;
+if (bar) document.documentElement.dataset.view = view;
+else if (onPhone) followBars();
+// The small bar and the keyboard are always dark, so they can be seen on any app.
+if (bar) document.documentElement.dataset.theme = 'dark';
 else applyTheme();
 
 // Riplet is an app surface, not a browser. Keep browser navigation, reload,
@@ -25,6 +32,8 @@ else applyTheme();
 // that do not provide a native accelerator setting.
 const blockBrowserShortcuts = (event: KeyboardEvent) => {
   const key = event.key.toLowerCase();
+  // Cmd+W and Cmd+H belong to every window on a Mac.
+  if (isMac && event.metaKey && !event.shiftKey && (key === 'w' || key === 'h')) return;
   const modifier = event.ctrlKey || event.metaKey;
   const blocked = event.key === 'F12'
     || (modifier && (key === 'r' || key === 'f' || key === 'p' || key === 's' || key === 'o' || key === 'l' || key === 'u' || key === 'w' || key === 'h' || key === 'd'))
@@ -57,9 +66,9 @@ function Window() {
 
 function Bar() {
   useLanguage();
-  return <Overlay />;
+  return view === 'keyboard' ? <Keyboard /> : <Overlay />;
 }
 
 void readLanguage().finally(() => createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>{view === 'overlay' ? <Bar /> : <Window />}</React.StrictMode>,
+  <React.StrictMode>{bar ? <Bar /> : <Window />}</React.StrictMode>,
 ));

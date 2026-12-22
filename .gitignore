@@ -1,7 +1,9 @@
 node_modules/
 dist/
 src-tauri/target/
-src-tauri/gen/
+src-tauri/gen/*
+!src-tauri/gen/android/
+src-tauri/binaries/
 *.tsbuildinfo
 .env
 .env.*
@@ -15,5 +17,8 @@ ui_screenshots/
 *.key
 *.pem
 *.pfx
+*.p12
+*.jks
+*.keystore
 docs/zed-session-context.md
 docs/backend-handoff.md

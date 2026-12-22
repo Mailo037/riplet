@@ -183,8 +183,9 @@ pub const CATALOG: &[CatalogModel] = &[
 
 /// The folder that holds Riplet's models and engines.
 pub fn data_directory() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|base| std::path::PathBuf::from(base).join("app.riplet.desktop"))
+    let base = crate::platform::data_home()?;
+    // On Android every app has a folder of its own.
+    Some(if crate::platform::PHONE { base } else { base.join("app.riplet.desktop") })
 }
 
 /// Look up a catalog model; `None` selects the default model for `kind`.
@@ -286,6 +287,9 @@ impl Engine {
 }
 
 pub fn engine(configured: &str, kind: &str) -> Engine {
+    if let Some(engine) = crate::platform::bundled_engine(kind) {
+        return engine;
+    }
     let custom = Engine {
         path: configured.into(),
         device: None,
@@ -319,19 +323,22 @@ pub fn engine(configured: &str, kind: &str) -> Engine {
     let device = manifest[format!("{kind}_device")]
         .as_str()
         .filter(|value| {
-            let index = if kind == "speech" {
-                value.strip_prefix("vulkan:")
+            let prefixes: &[&str] = if kind == "speech" {
+                &["vulkan:", "metal:"]
             } else {
-                value
-                    .strip_prefix("CUDA")
-                    .or_else(|| value.strip_prefix("Vulkan"))
+                &["CUDA", "Vulkan", "MTL"]
             };
-            index.is_some_and(|n| n.parse::<u32>().is_ok())
+            prefixes
+                .iter()
+                .find_map(|prefix| value.strip_prefix(prefix))
+                .is_some_and(|n| n.parse::<u32>().is_ok())
         })
         .map(str::to_owned);
     let backend = if let Some(device) = &device {
         let api = if device.starts_with("CUDA") {
             "CUDA"
+        } else if device.starts_with("metal") || device.starts_with("MTL") {
+            "Metal"
         } else {
             "Vulkan"
         };

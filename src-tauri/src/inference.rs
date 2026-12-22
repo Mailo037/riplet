@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 
 use crate::storage::Settings;
 use crate::model_config::{engine, speech_engine, SpeechKind};
-use crate::{audio, process::ProcessTree};
+use crate::{
+    audio,
+    platform::{self, ProcessTree},
+};
 
 pub(crate) fn readiness_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
@@ -29,14 +32,7 @@ impl Runtime {
         if cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let mut child = command
-            .stdin(Stdio::null())
-            .spawn()
+        let mut child = platform::spawn(command.stdin(Stdio::null()))
             .map_err(|e| format!("Could not start local model runtime: {e}"))?;
         match ProcessTree::attach(&child) {
             Ok(tree) => Ok(Self(child, tree)),
@@ -193,6 +189,9 @@ impl SpeechEngine for NemoSpeech {
             "--language",
             &settings.language,
         ]);
+        if crate::platform::PHONE {
+            command.args(["--asr.backend.threads", "4"]);
+        }
         runtime.select_device(&mut command);
         execute(&mut command, cancelled)
     }
@@ -248,7 +247,7 @@ pub fn release_warm_text() {
     }
 }
 
-/// Called by the desktop watcher even when no further recordings start.
+/// Called regularly, even when no further recordings start.
 pub fn expire_warm_text() {
     if let Ok(mut slot) = WARM_TEXT.lock() {
         if slot

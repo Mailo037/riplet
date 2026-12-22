@@ -1,21 +1,40 @@
-name: Windows release
+name: Release
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: windows-release
+  group: release
   cancel-in-progress: false
 
+# Every system has one build job that ends with an artifact named release-<system>.
+# The publish job collects all of them, so one version always updates every system together.
 jobs:
-  release:
+  version:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a stable version'; exit 1; }
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo 'Tag does not match package.json'; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
     runs-on: windows-2025
-    environment: release
     timeout-minutes: 60
     defaults:
       run:
@@ -28,47 +47,162 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-
-      - name: Check release version
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable version' }
-          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -cne "v$version") {
-            throw 'Tag does not match package.json'
-          }
-          "VERSION=$version" >> $env:GITHUB_ENV
-          "INSTALLER=src-tauri/target/release/bundle/nsis/Riplet_${version}_x64-setup.exe" >> $env:GITHUB_ENV
-
       - run: npm ci
+      # The native build expects the finished frontend in dist.
+      - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - name: Build Windows installer
+      - name: Build the installer
         run: |
           '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content "$env:RUNNER_TEMP/unsigned.json"
           npm run tauri -- build --ci --config "$env:RUNNER_TEMP/unsigned.json" -- --locked
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-windows
+          path: src-tauri/target/release/bundle/nsis/Riplet_${{ needs.version.outputs.version }}_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Sign versioned installer
+  macos:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build the app and the disk image
+        run: scripts/package-macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-macos
+          path: src-tauri/target/macos-release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    needs: version
+    # The oldest supported Ubuntu, so the files also run on older systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: scripts/linux-packages.sh
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build the packages
+        run: npm run tauri -- build --ci --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-linux
+          path: |
+            src-tauri/target/release/bundle/deb/Riplet_${{ needs.version.outputs.version }}_amd64.deb
+            src-tauri/target/release/bundle/appimage/Riplet_${{ needs.version.outputs.version }}_amd64.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: scripts/android-tools.sh
+      # The publish job signs it. Only that one can read the key.
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" RIPLET_ANDROID_UNSIGNED=1 scripts/package-android.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-android
+          path: src-tauri/target/android-release/Riplet_${{ needs.version.outputs.version }}_android.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [version, windows, macos, linux, android]
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: release-*
+          path: files
+          merge-multiple: true
+
+      - name: Sign the files that the app updates from
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Missing release signing key' }
-          & ./node_modules/.bin/tauri.cmd signer sign --app-version $env:VERSION $env:INSTALLER
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo 'Missing release signing key'; exit 1; }
+          node scripts/update-manifest.mjs --list | while read -r name; do
+            ./node_modules/.bin/tauri signer sign --app-version "$VERSION" "files/$name" < /dev/null
+          done
 
-      - name: Verify signature and generate update manifest
-        run: node scripts/update-manifest.mjs
+      # Android only installs an update that has the same signature as the app on the phone.
+      - name: Sign the Android app
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          apk="files/Riplet_${VERSION}_android.apk"
+          if [ -z "$ANDROID_SIGNING_KEY" ]; then
+            echo '::warning::The secret ANDROID_SIGNING_KEY is missing. This release has no Android app.'
+            rm "$apk"
+            exit
+          fi
+          key="$RUNNER_TEMP/android.p12"
+          trap 'rm -f "$key"' EXIT
+          base64 --decode <<< "$ANDROID_SIGNING_KEY" > "$key"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-pass pass:riplet "$apk"
+          "$tools/apksigner" verify "$apk"
+          rm -f "$apk.idsig"
+
+      - name: Verify the signatures and write the update manifest
+        run: node scripts/update-manifest.mjs files
 
       - name: Publish stable release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BETA: Riplet for Mac and Linux is in beta. Both were tested on cloud computers only, so please [report](https://github.com/Mailo037/riplet/issues) what doesn’t work.
         run: |
-          $manifest = Join-Path (Split-Path $env:INSTALLER) latest.json
-          $files = $env:INSTALLER, "$env:INSTALLER.sig", $manifest
-          gh release view $env:GITHUB_REF_NAME *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $env:GITHUB_REF_NAME $files --verify-tag --title "Riplet $env:GITHUB_REF_NAME" --generate-notes --latest
-            exit $LASTEXITCODE
-          }
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Riplet $GITHUB_REF_NAME" --notes "$BETA" --generate-notes --latest
+            exit
+          fi
           # Published on the website as a pre-release, which the app updater ignores until the files are there.
-          gh release upload $env:GITHUB_REF_NAME $files --clobber
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release edit $env:GITHUB_REF_NAME --prerelease=false --latest
+          gh release upload "$GITHUB_REF_NAME" files/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest

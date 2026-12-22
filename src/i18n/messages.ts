@@ -27,6 +27,14 @@ export const messages = [
   'Could not keep recording: {reason}',
   'Windows audio did not respond.',
   'Could not lower other audio. Check your Windows output device.',
+  // Linux
+  'Riplet could not insert the text. Copy it from History instead.',
+  'Your desktop did not let Riplet type. Copy the text from History instead.',
+  'Could not lower other audio. Is pactl installed?',
+  'Riplet could not save the API key. Is a keyring set up?',
+  'Riplet could not remove the API key.',
+  'Could not change what starts at sign-in: {reason}',
+  'This model needs an engine that Riplet does not have for your system yet.',
   // Audio files
   'Choose a WAV, MP3, FLAC, M4A (AAC) or OGG (Vorbis) audio file.',
   'Choose a non-empty audio file up to 250 MB.',
@@ -57,7 +65,7 @@ export const messages = [
   'Release your dictation shortcut first.',
   'Choose a translation language first.',
   // Writing into other apps
-  'Windows could not insert the text. Copy it from Riplet instead.',
+  'The text could not be inserted. Copy it from Riplet instead.',
   'Could not focus the original window. Copy the text instead.',
   'The original window is no longer available. Copy the text instead.',
   'The original window lost focus. Copy the text from History instead.',
@@ -68,7 +76,7 @@ export const messages = [
   'The clipboard changed. Copy the text instead.',
   'The clipboard changed or is busy. Copy the text instead.',
   'The text contains a character the clipboard cannot store.',
-  'Check the pasted text. Windows could not restore the clipboard.',
+  'Check the pasted text. The clipboard could not be restored.',
   'Text inserted. Could not save it in History. {reason}',
   'There is no finished dictation to paste.',
   // Voice editing
@@ -87,7 +95,7 @@ export const messages = [
   'The local speech worker stopped unexpectedly.',
   'The speech engine took too long to finish transcription.',
   'The speech model took too long to load.',
-  'The extra speech engine did not start on this PC.',
+  'The extra speech engine did not start on this device.',
   'Local model inference failed. Check the model and runtime paths in Settings.',
   'The local text engine is unavailable.',
   'The local text engine stopped unexpectedly.',
@@ -119,7 +127,7 @@ export const messages = [
   'This note is open in another window.',
   'This note no longer exists.',
   'Use a short trigger and up to 10,000 characters of text.',
-  'Could not update Windows startup settings: {reason}',
+  'Could not change what opens at sign-in: {reason}',
   // Servers
   'Choose another model name.',
   'Connect to a server and choose a model first.',
@@ -134,8 +142,15 @@ export const messages = [
   'The server reported an error: {reason}',
   'The server returned no text.',
   'This API key has characters that do not belong there.',
-  'Windows could not save the API key.',
-  'Windows could not remove the API key.',
+  'The API key could not be saved.',
+  'The API key could not be removed.',
+  // What a Mac asks before an app may type or listen
+  'Riplet may not type yet. Allow it in System Settings → Privacy & Security → Accessibility.',
+  'Riplet may not use the microphone. Allow it in System Settings → Privacy & Security.',
+  // Permissions and typing on a phone
+  'Riplet may not use the microphone. Allow it in the settings of your phone.',
+  'The text field is gone. Your text is in Riplet.',
+  'This phone is too old for Riplet.',
   // From this side, but sent the same way
   'Setup did not return both models.',
   'An unexpected desktop error occurred. Try again.',

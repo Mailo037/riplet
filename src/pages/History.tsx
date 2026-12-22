@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { demoEntries } from '../demoData';
 import { EntryList } from '../Entries';
 import { formatBytes } from '../format';
@@ -11,8 +11,8 @@ import { useLayers } from '../ui/layers';
 
 const PAGE_SIZE = 20;
 
-export function HistoryPage({ dictation, initialQuery = '', learnCorrections = false }: { dictation: Dictation; initialQuery?: string; learnCorrections?: boolean }) {
-  const { toast } = useLayers();
+export function HistoryPage({ dictation, initialQuery = '', learnCorrections = false, action }: { dictation: Dictation; initialQuery?: string; learnCorrections?: boolean; action?: ReactNode }) {
+  const { toast, confirm } = useLayers();
   const [search, setSearch] = useState(initialQuery);
   const searchField = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(initialQuery.trim());
@@ -80,12 +80,21 @@ export function HistoryPage({ dictation, initialQuery = '', learnCorrections = f
     finally { setRetrying(null); loadLost(); void load(shown.current); }
   }
 
+  async function discard(name: string) {
+    if (!await confirm({ title: t('Discard this recording?'), text: t('It is gone for good and cannot be turned into text anymore.'), action: t('Discard') })) return;
+    setError(null);
+    try { await api.discardRecording(name); toast(t('Deleted')); }
+    catch (cause) { setError(t('Could not delete: {reason}', { reason: errorMessage(cause) })); }
+    finally { loadLost(); }
+  }
+
   const displayEntries = entries ?? (desktopAvailable ? null : demoEntries.filter((entry) => !query || `${entry.final_text} ${entry.raw_transcript}`.toLowerCase().includes(query.toLowerCase())));
 
   return <>
     <div className="page-heading history-heading">
       <h1>{t('History')}</h1>
       {displayEntries && displayEntries.length > 0 && <span className="badge">{t('{count} dictations', { count: displayEntries.length })}</span>}
+      {action}
     </div>
     <Notice danger message={error} />
     <div className="search">
@@ -96,6 +105,7 @@ export function HistoryPage({ dictation, initialQuery = '', learnCorrections = f
     {lost.length > 0 && !query && <section className="fade" aria-label={t('Not finished')}>
       <h2>{t('Not finished')}</h2>
       <div className="stack">{lost.map((item, index) => <Setting key={item.name} title={lost.length > 1 ? `${t('Recording')} ${index + 1}` : t('Recording')} detail={t('{size}, could not be turned into text', { size: formatBytes(item.bytes) })}>
+        <Button className="remove" icon="trash" disabled={retrying !== null || !settled} onClick={() => void discard(item.name)}>{t('Discard')}</Button>
         <Button icon="redo" spin={retrying === item.name} disabled={retrying !== null || !settled || !!dictation.snapshot?.review} onClick={() => void retry(item.name)}>{retrying === item.name ? t('Working') : t('Try again')}</Button>
       </Setting>)}</div>
     </section>}

@@ -8,17 +8,19 @@
 | --- | --- |
 | Dictation and playback | `mic`, `stop`, `pause`, `play`, `redo`, `check` |
 | Navigation | `clock`, `book`, `note`, `popout`, `sliders`, `sidebar` |
-| History and dictionary | `search`, `text`, `copy`, `pencil`, `arrow`, `trash` |
-| Settings | `chip`, `sun`, `download`, `windows`, `chevron` |
+| History and dictionary | `search`, `text`, `more`, `copy`, `pencil`, `arrow`, `trash` |
+| Settings | `chip`, `sun`, `monitor`, `server`, `download`, `windows`, `chevron` |
+| Model makers | `nvidia`, `openai`, `qwen`, `groq` |
+| Phone keyboard | `keyboard`, `backspace`, `enter` |
 | Window | `pin`, `pinned`, `minimize`, `maximize`, `restore`, `close` |
 
 Use the same action and label in a row and its menu. Recording changes from `mic` to `stop`, playback from `play` to `stop`. Reserve `pause` for audio that can resume. Copy changes briefly to `check`. The topmost switch and pinned notes use `pin` and `pinned`. A maximized window offers `restore`.
 
 ## Drawing rules
 
-- All icons are in `src/ui/Icon.tsx`. No icon library.
+- All icons are in `src/ui/Icon.tsx`. No icon library. The marks of the model makers are the one exception to the line style: they are filled, in one colour, and come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). Use them only for that maker's models or service.
 - 24 x 24 grid, 1.9 line, round ends and corners, centred.
-- Play, stop, the Windows key and the active pin use a single solid fill with rounded corners and `stroke="none"`. Draw touching lines as subpaths of one path. Separate layers make intersections brighter in dark mode and darker in light mode.
+- Play, stop, the three dots, the Windows key and the active pin use a single solid fill with rounded corners and `stroke="none"`. Draw touching lines as subpaths of one path. Separate layers make intersections brighter in dark mode and darker in light mode.
 - Sizes: 18 in the sidebar, 17 in buttons, 16 in menus.
 - To change an icon, change its `name` on the same element. It animates by itself. Do not swap two elements.
 - The app icon and the logo come from `scripts/icons.mjs`.

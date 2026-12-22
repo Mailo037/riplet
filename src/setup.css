@@ -22,6 +22,7 @@
 
 /* The shortcut as keys. They go down while it is held. */
 .keys { display: inline-flex; gap: var(--s2); }
+.key small { font-size: var(--small); font-weight: 500; opacity: .7; }
 .key { min-width: 64px; height: 56px; display: grid; place-items: center; padding: 0 var(--s4); border-radius: var(--radius); background: var(--tile); box-shadow: 0 3px 0 var(--lift); font-size: var(--read); font-weight: 600; transition: background var(--quick), color var(--quick), box-shadow var(--calm), transform var(--quick) var(--ease); }
 .first-steps { display: grid; justify-items: center; gap: var(--s4); padding: 56px var(--s5); }
 .first-steps strong { font-size: var(--heading); font-weight: 600; }

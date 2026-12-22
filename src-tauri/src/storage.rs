@@ -50,7 +50,8 @@ impl Default for Preferences {
             keep_audio: true,
             history_days: 0,
             audio_days: 0,
-            warm_minutes: 0,
+            // Loading a model takes a phone several seconds.
+            warm_minutes: if crate::platform::PHONE { 2 } else { 0 },
             translation: "off".into(),
             voice_edit: false,
             learn_corrections: false,

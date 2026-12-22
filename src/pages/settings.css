@@ -91,7 +91,7 @@
 }
 
 .model-group .setting .select {
-  width: clamp(210px, 42cqi, 256px);
+  width: clamp(210px, 48cqi, 256px);
 }
 
 .settings-details > .button {

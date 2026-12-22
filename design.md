@@ -4,11 +4,13 @@
 - **Feel**: calm and quiet. A neutral tool with one orange thing to press.
 - **Surface**: use solid fills for groups. Separate rows with a faint 1 px line inset 16 px. Underline the active settings tab. Only menus have a shadow.
 - **Shape**: one radius, 12 px. 6 px for tiny things (badge, key, tooltip). Round only for the switch knob.
-- **Colour**: grey layers, one text colour at 4 strengths. Orange only for the main action, the sound wave, progress, a switch that is on, and focus.
+- **Colour**: grey layers, one text colour at 4 strengths. Orange only for the main action, the sound wave, progress, and a switch that is on.
+- **Deleting**: red. In menus a faint line sits above it. Menu entries and buttons with words are always red, small bin icons turn red under the pointer.
 - **Type**: Figtree, 14 px. It is soft and round like the icons. It ships with the app.
 - **Motion**: 150 ms for small things, 240 ms for big ones, ease-out. Nothing pops, everything fades or slides. Icons never switch hard: the old one shrinks and blurs out while the new one grows and gets sharp, as in Glyph but without turning (built into `Icon`). Reduced motion is respected.
 - **Signature**: the orange microphone button and the orange wave.
-- **Never**: outlines around cards, pill buttons, ALL CAPS, filler text, browser menus or browser drop-downs.
+- **Focus**: a slightly stronger fill, never a line around the element.
+- **Never**: outlines around anything, pill buttons, ALL CAPS, filler text, browser menus or browser drop-downs.
 
 ## Tokens
 Shared values live in `src/tokens.css`. Use the 4, 8, 12, 16, 24 and 32 px spacing steps. Controls are 36 px tall and list rows start at 48 px. Use 13 px for details, 14 px for body text, 16 px for transcripts, 17 px for status headings, 20 px for counts and 22 px for page titles.
@@ -16,6 +18,8 @@ Shared values live in `src/tokens.css`. Use the 4, 8, 12, 16, 24 and 32 px spaci
 ## Alignment
 - Keep the microphone, status, wave and cancel button on one line. Counts can move below the status in a narrow window.
 - Keep time, text and actions in separate columns, even with a raw transcript open. Line up dictionary replacements across rows.
+- An open dictation shows its two main actions. The rarer ones and Delete are behind the three dots.
+- Drop-downs show one short line per choice. A longer explanation goes in the tooltip beside the menu. Models and services carry the mark of their maker, and a small arrow before the size means it still has to be downloaded.
 - Let long device names wrap in the menu. Fade a scroll edge only while more items are hidden there.
 
 ## Nature
@@ -43,6 +47,7 @@ Insights is drawn, not photographed. Every day is a tree, and streak, time of da
 
 ## Exceptions
 - The small bar is a real pill (22 px corners, round buttons). It is always dark, without an outline. A fill darker than most dark apps and a soft shadow make it visible. Live text is italic.
+  - **Scratchpad**: a dictation in a Scratchpad window shows only there, and the bar keeps resting. If that window is closed or minimized meanwhile, the bar takes over.
   - **Shape**: it rests as five dots and grows with the spoken text up to 4 lines, with a small bounce. With text it has two widths only, so lines stay still. Older lines fade out at the top.
   - **Orange**: the stop button is filled only while the microphone is on. Starting, paused and working use the pale version.
   - **Wave**: the voice starts in the middle and runs outwards. While Riplet works, soft waves run out from the dot in the same way.
@@ -59,4 +64,4 @@ Scratchpad is a sheet of its own, not a page of the main window. No logo, no tit
 - **Above the bar**: one thing at a time, either a message or what can be done with the selected text. Only problems of a dictation that began in this window are shown.
 - **Notes**: the list lies on the blurred photo and replaces the sheet. In a wide window both fit next to each other. What can be done with a note appears on its row, and a set pin stays visible.
 - **Windows**: every note can have its own window. A note is open in one window only.
-- **Smoothness**: never blur or fade the whole window live. The blurred photo is a small file, and only its opacity changes. The introduction does the same.
+- **Smoothness**: never blur or fade the whole window live. The blurred photo is a small file, and only its opacity changes. The introduction does the same, for its words too: a soft copy hands over to the sharp one. It has no live blur, no live gradient and no round corners clipped around moving layers.

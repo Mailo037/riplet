@@ -2,6 +2,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { t } from './i18n';
 import { desktopAvailable, errorMessage } from './ipc';
+import { isMac } from './platform';
 import { useLayers } from './ui/layers';
 import { Icon } from './ui/Icon';
 
@@ -31,11 +32,12 @@ export function Titlebar({ title, children, leading, notes = false }: { title?: 
     else void control('toggleMaximize');
   }
   return <header className="titlebar" onMouseDown={drag}>
-    {!notes && <><img src="/icon.svg" width={20} height={20} alt="" draggable={false} /><span>{title}</span></>}{leading}<div className="titlebar-actions">{children}</div>
-    <div className="window-buttons">
+    {/* macOS draws its own buttons on the left, see adapt_window in src-tauri/src/platform/macos. */}
+    {isMac ? <span className="traffic-lights" /> : !notes && <><img src="/icon.svg" width={20} height={20} alt="" draggable={false} /><span>{title}</span></>}{leading}<div className="titlebar-actions">{children}</div>
+    {!isMac && <div className="window-buttons">
       {!notes && <button type="button" aria-label={t('Minimize')} onClick={() => void control('minimize')}><Icon name="minimize" size={16} /></button>}
       <button type="button" aria-label={maximized ? t('Restore') : t('Maximize')} onClick={() => void control('toggleMaximize')}><Icon name={maximized ? 'restore' : 'maximize'} size={16} /></button>
       <button type="button" aria-label={t('Close')} onClick={() => void control('close')}><Icon name="close" size={16} /></button>
-    </div>
+    </div>}
   </header>;
 }

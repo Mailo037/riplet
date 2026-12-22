@@ -39,7 +39,7 @@
 }
 .pad-page, .pad-hint { transition: opacity var(--calm) ease-out, filter var(--melt) ease-out; }
 .pad-sheet { min-height: 100%; max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
-.pad-sheet > * {
+.pad-sheet > *, .pad-sheet[data-text]::after {
   grid-area: 1 / 1;
   min-width: 0;
   padding: var(--s4) var(--s5) 104px;
@@ -48,7 +48,8 @@
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
-.pad-sheet textarea { width: 100%; field-sizing: content; overflow: hidden; resize: none; outline: 0; box-shadow: none; caret-color: var(--accent); }
+.pad-sheet textarea { width: 100%; field-sizing: content; overflow: hidden; resize: none; caret-color: var(--accent); }
+.pad-sheet[data-text]::after { content: attr(data-text) ' '; visibility: hidden; pointer-events: none; }
 .pad.live textarea { color: transparent; caret-color: transparent; }
 .pad.live textarea::selection { background: transparent; }
 .pad-ink { pointer-events: none; }
@@ -74,7 +75,7 @@
 .pad.listing .pad-notes { transform: none; opacity: 1; visibility: visible; transition: transform var(--calm) var(--ease), opacity var(--calm) ease-out; }
 .pad-notes .search { margin: 0; }
 .pad-notes .field { background: var(--glass); }
-.pad-notes .field:focus { box-shadow: none; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.pad-notes .field:focus { background: color-mix(in srgb, var(--ink) 16%, transparent); }
 .pad-notes nav { flex: 1; min-height: 0; overflow: hidden auto; padding-bottom: var(--s4); }
 .pad-row { position: relative; border-radius: var(--radius); transition: background var(--quick); }
 .pad-row:hover, .pad-row:has(:focus-visible) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
@@ -84,6 +85,7 @@
 .pad-row-actions { position: absolute; inset: 0 var(--s1) 0 auto; display: flex; align-items: center; pointer-events: none; }
 .pad-row-actions .button { width: 30px; height: 30px; opacity: 0; color: var(--ink-2); transition: opacity var(--quick), background var(--quick), color var(--quick); }
 .pad-row-actions .button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+.pad-row-actions .button.remove:is(:hover, :focus-visible):not(:disabled) { color: var(--danger); }
 .pad-row:is(:hover, :has(:focus-visible)) .pad-row-actions { pointer-events: auto; }
 .pad-row:is(:hover, :has(:focus-visible)) .pad-row-actions .button { opacity: 1; }
 .pad-row.pinned .pad-row-pin { opacity: 1; color: var(--accent); }

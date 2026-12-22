@@ -49,6 +49,7 @@ interface RowProps {
 }
 
 function EntryRow({ entry, open, playing, loading, working, cleanupBusy, allowTranscription, learnCorrections, onOpen, onPlay, onCopy, onReprocess, onTranscribe, onEdit, onLearn, onDelete, onGone }: RowProps) {
+  const { openMenu } = useLayers();
   const [raw, setRaw] = useState(false);
   const [choosingLanguage, setChoosingLanguage] = useState(false);
   const [language, setLanguage] = useState(entry.language);
@@ -125,16 +126,21 @@ function EntryRow({ entry, open, playing, loading, working, cleanupBusy, allowTr
     setGone(true);
     window.setTimeout(onGone, 240);
   }
+  // The rarer actions. The same ones are in the right-click menu and behind the three dots.
+  function moreItems() {
+    const items: MenuItem[] = [];
+    if (entry.raw_transcript) items.push({ label: t('Clean up again'), icon: 'redo', disabled: cleanupBusy || transcribing, run: onReprocess });
+    if (entry.has_audio) items.push({ label: t('Transcribe again'), icon: 'mic', disabled: !canTranscribe, run: chooseLanguage });
+    items.push({ label: t('Delete'), icon: 'trash', danger: true, disabled: working || transcribing, run: () => void remove() });
+    return items;
+  }
   const menu = useItemMenu(() => {
     const items: MenuItem[] = [{ label: open ? t('Close') : t('Open'), icon: 'text', run: onOpen }];
     if (entry.has_audio) items.push({ ...playback, run: onPlay });
     if (clean) items.push({ label: t('Copy'), icon: 'copy', run: () => void copyNow(clean) });
     if (clean) items.push({ label: t('Edit text'), icon: 'pencil', run: startEditing });
     if (hasRaw) items.push({ label: t('Copy raw text'), icon: 'copy', run: () => void copyNow(entry.raw_transcript) });
-    if (entry.raw_transcript) items.push({ label: t('Clean up again'), icon: 'redo', disabled: cleanupBusy || transcribing, run: onReprocess });
-    if (entry.has_audio) items.push({ label: t('Transcribe again'), disabled: !canTranscribe, run: chooseLanguage });
-    items.push({ label: t('Delete'), icon: 'trash', danger: true, disabled: working || transcribing, run: () => void remove() });
-    return items;
+    return [...items, ...moreItems()];
   });
 
   return <div className={`row-slot fade ${gone ? 'gone' : ''}`} inert={gone}>
@@ -144,7 +150,7 @@ function EntryRow({ entry, open, playing, loading, working, cleanupBusy, allowTr
         <span className="row-text">{clean || t('No text')}</span>
       </button>
       <div className="line">
-        {working && !open && <span className="badge cleanup-status" role="status"><Icon name="redo" size={14} />{t('Cleaning up')}</span>}
+        {working && <span className="badge cleanup-status" role="status"><Icon name="redo" size={14} />{t('Cleaning up')}</span>}
         {!working && !entry.final_text && entry.raw_transcript && <span className="badge">{t('Raw')}</span>}
         <div className="row-actions">
           {entry.has_audio && <IconButton {...playback} disabled={loading} onClick={onPlay} />}
@@ -164,9 +170,7 @@ function EntryRow({ entry, open, playing, loading, working, cleanupBusy, allowTr
             <div className="actions">
               {clean && <Button icon="pencil" onClick={startEditing}>{t('Edit text')}</Button>}
               {hasRaw && <Button onClick={() => setRaw(!raw)}>{raw ? t('Show clean') : t('Show raw')}</Button>}
-              {entry.raw_transcript && <Button icon="redo" spin={working} disabled={cleanupBusy || transcribing} onClick={onReprocess}>{working ? t('Cleaning up') : t('Clean up again')}</Button>}
-              {entry.has_audio && <Button disabled={!canTranscribe} aria-expanded={choosingLanguage} onClick={() => setChoosingLanguage(!choosingLanguage)}>{t('Transcribe again')}</Button>}
-              <Button icon="trash" disabled={working || transcribing} onClick={() => void remove()}>{t('Delete')}</Button>
+              <IconButton icon="more" label={t('More')} aria-haspopup="menu" onClick={(event) => openMenu(moreItems(), event.currentTarget.getBoundingClientRect())} />
             </div>
           </>}
           {suggestion && <section className="tile history-learn fade" role="status">
@@ -181,6 +185,7 @@ function EntryRow({ entry, open, playing, loading, working, cleanupBusy, allowTr
             <span>{t('Choose the language in the recording.')}</span>
             <div className="actions">
               <Select label={t('Recording language')} disabled={!canTranscribe} value={language} options={languageOptions()} onChange={setLanguage} />
+              <Button disabled={transcribing} onClick={() => setChoosingLanguage(false)}>{t('Cancel')}</Button>
               <Button kind="main" disabled={!canTranscribe} onClick={() => void transcribe()}>{transcribing ? t('Working') : t('Preview')}</Button>
             </div>
           </div>}

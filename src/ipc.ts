@@ -1,10 +1,11 @@
-import { check } from '@tauri-apps/plugin-updater';
+import { check, type Update } from '@tauri-apps/plugin-updater';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { translate, type AppLanguage } from './i18n';
+import { onPhone } from './platform';
 
 export interface Review {
   id: string;
@@ -20,6 +21,8 @@ export interface Snapshot {
   mode?: string;
   // Why there are no words yet: the engine loads, or it reads everything at the end.
   words?: 'loading' | 'live' | 'after';
+  // The Scratchpad window shows this dictation itself, so the small bar stays at rest.
+  in_scratchpad?: boolean;
   phase: string;
   raw_transcript: string;
   final_text: string;
@@ -91,6 +94,10 @@ export interface Settings {
   text_server: ServerConnection;
 }
 
+// What macOS lets Riplet do. Other systems do not ask, so everything is granted there.
+export type Permission = 'open' | 'denied' | 'granted';
+export interface Permissions { typing: Permission; microphone: Permission }
+
 export interface ModelStatus {
   speech: boolean;
   text: boolean;
@@ -142,11 +149,21 @@ export const errorMessage = (error: unknown) => translate(rawMessage(error));
 export const isCancelled = (error: unknown) => /cancel/i.test(rawMessage(error));
 
 export const api = {
-  checkForUpdates: () => check({ timeout: 20000 }),
-  installUpdate: (update: NonNullable<Awaited<ReturnType<typeof check>>>) =>
-    update.downloadAndInstall(undefined, { timeout: 300000 }),
+  // Android installs an app itself, so there Riplet only opens the download.
+  checkForUpdates: () => (onPhone ? invoke<{ version: string } | null>('newer_version') : check({ timeout: 20000 })),
+  // On Windows the installer closes Riplet, so the last step only runs elsewhere.
+  installUpdate: async (update: Update | { version: string }) => {
+    if (!('downloadAndInstall' in update)) return invoke<void>('download_version', update);
+    await update.downloadAndInstall(undefined, { timeout: 300000 });
+    await invoke<void>('restart_app');
+  },
   minimizeWindow: () => getCurrentWindow().minimize(),
   closeWindow: () => getCurrentWindow().close(),
+  openMain: () => invoke<void>('open_main'),
+  // Ends Riplet completely. Closing the main window only hides it.
+  quit: () => invoke<void>('quit'),
+  // Not every desktop offers every shortcut, and some offer none.
+  getShortcuts: () => invoke<{ choices: string[]; works: boolean }>('get_shortcuts'),
   // The language of the app, already decided if the setting follows Windows.
   getAppLanguage: () => invoke<string>('get_app_language'),
   pauseDictation: () => invoke<void>('pause_dictation'),
@@ -173,6 +190,10 @@ export const api = {
   setOverlayArea: (width: number, height: number) => invoke<void>('set_overlay_area', { width, height }),
   dragOverlay: () => invoke<Dock>('drag_overlay'),
   settleOverlay: () => invoke<void>('settle_overlay'),
+  // macOS does not tell a web view in the background where the pointer is, so Rust does.
+  onOverlayPointer: (callback: (place: [x: number, y: number] | null) => void) => listen<[number, number] | null>('overlay-pointer', ({ payload }) => callback(payload)),
+  getPermissions: () => invoke<Permissions>('get_permissions'),
+  askPermission: (permission: keyof Permissions) => invoke<void>('ask_permission', { permission }),
   onOverlayNear: (callback: (dock: Dock) => void) => listen<Dock>('overlay-near', ({ payload }) => callback(payload)),
   cancelDictation: () => invoke<void>('cancel_dictation'),
   copyText: (text: string) => invoke<void>('copy_text', { text }),
@@ -185,6 +206,7 @@ export const api = {
   reprocessHistory: (id: number) => invoke<void>('reprocess_history', { id }),
   listRecoverable: () => invoke<RecoverableRecording[]>('list_recoverable_recordings'),
   retryRecording: (name: string) => invoke<void>('retry_recording', { name }),
+  discardRecording: (name: string) => invoke<void>('discard_recording', { name }),
   listNotes: (query: string) => invoke<Note[]>('list_notes', { query }),
   getNote: (id: number) => invoke<string>('get_note', { id }),
   saveNote: (id: number | null, content: string) => invoke<number>('save_note', { id, content }),

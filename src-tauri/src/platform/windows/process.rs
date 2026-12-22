@@ -1,15 +1,18 @@
-use std::process::Child;
+use std::process::{Child, Command};
+
+/// Starts a program without a console window.
+pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(0x08000000).spawn()
+}
 
 /// Closes an app-owned process tree even when Windows terminates Riplet abruptly.
-#[cfg(windows)]
 pub struct ProcessTree(windows_sys::Win32::Foundation::HANDLE);
 
 // A job handle is an owned kernel handle. Moving ownership to the warm
 // speech-server cache is safe, while access remains protected by its mutex.
-#[cfg(windows)]
 unsafe impl Send for ProcessTree {}
 
-#[cfg(windows)]
 impl ProcessTree {
     pub fn attach(child: &Child) -> Result<Self, String> {
         use std::os::windows::io::AsRawHandle;
@@ -37,20 +40,10 @@ impl ProcessTree {
     }
 }
 
-#[cfg(windows)]
 impl Drop for ProcessTree {
     fn drop(&mut self) {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.0);
         }
-    }
-}
-
-#[cfg(not(windows))]
-pub struct ProcessTree;
-#[cfg(not(windows))]
-impl ProcessTree {
-    pub fn attach(_: &Child) -> Result<Self, String> {
-        Ok(Self)
     }
 }

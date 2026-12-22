@@ -6,6 +6,7 @@ import { Onboarding } from './Onboarding';
 import { useSetup } from './Setup';
 import { api, desktopAvailable, errorMessage, isCancelled, type Review } from './ipc';
 import { phaseDetails } from './phase';
+import { commandKey, onPhone } from './platform';
 import { DictionaryPage } from './pages/Dictionary';
 import { HistoryPage } from './pages/History';
 import { HomePage } from './pages/Home';
@@ -147,7 +148,7 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem(SIDEBAR_KEY, String(collapsed)); } catch { /* Storage may be unavailable. */ } }, [collapsed]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); setCollapsed((value) => !value); }
+      if (commandKey(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); setCollapsed((value) => !value); }
     };
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('keydown', key); };
@@ -170,30 +171,31 @@ export default function App() {
     setPage(next);
   };
   const link = (id: Page, label: string, icon: IconName) => <button key={id} type="button" className="nav-link" aria-label={label} data-tooltip={label} aria-current={page === id ? 'page' : undefined} onClick={() => openPage(id)}><Icon name={icon} /><span>{label}</span></button>;
-  return <div className={`frame ${collapsed ? 'sidebar-collapsed' : ''}`} onContextMenu={welcome.open === false ? openAppMenu : undefined}>
-    <Titlebar title="Riplet" leading={welcome.open === false && <IconButton className="titlebar-sidebar" icon="sidebar" size={16} label={collapsed ? t('Open sidebar') : t('Close sidebar')} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} />}>
+  const importButton = { disabled: !canImport, 'aria-label': t('Import audio'), onClick: () => void importAudio() };
+  return <div className={`frame ${collapsed ? 'sidebar-collapsed' : ''}`} onContextMenu={welcome.open === false && !onPhone ? openAppMenu : undefined}>
+    {(!onPhone || fileActive) && <Titlebar title="Riplet" leading={welcome.open === false && !onPhone && <IconButton className="titlebar-sidebar" icon="sidebar" size={16} label={collapsed ? t('Open sidebar') : t('Close sidebar')} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} />}>
       {fileActive && <div className="file-progress fade"><span role="status">{label}</span><Button disabled={dictation.busy} onClick={() => void dictation.cancel()}>{t('Cancel')}</Button></div>}
-      <IconButton icon="sun" size={16} className="theme-button" label={t('Choose theme')} aria-haspopup="menu" onClick={(event) => {
+      {!onPhone && <IconButton icon="sun" size={16} className="theme-button" label={t('Choose theme')} aria-haspopup="menu" onClick={(event) => {
       const box = event.currentTarget.getBoundingClientRect();
       openMenu([
-        { label: t('Like Windows'), icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
+        { label: t('Like the system'), icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
         { label: t('Light'), icon: 'sun', checked: theme === 'light', run: () => setTheme('light') },
         { label: t('Dark'), icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
       ], box);
-    }} /></Titlebar>
+    }} />}</Titlebar>}
     {welcome.open && <Onboarding dictation={dictation} store={store} downloads={downloads} setup={setup} start={welcome.start} onFinish={() => { openPage('home'); welcome.finish(); }} />}
     {welcome.open === false && <div className="body">
       <aside ref={sidebar} className="sidebar">
         <nav aria-label={t('Pages')}>{pages.map(({ id, label, icon }) => link(id, t(label), icon))}</nav>
         <div>
-          {desktopAvailable && <button type="button" className="nav-link" disabled={!canImport} aria-label={t('Import audio')} data-tooltip={t('Import audio or drop a file here')} onClick={() => void importAudio()}><Icon name="download" /><span>{t('Import audio')}</span></button>}
-          {desktopAvailable && <button type="button" className="nav-link" aria-label={t('Scratchpad')} data-tooltip={t('Scratchpad')} onClick={() => { api.openScratchpad().catch((cause: unknown) => toast(errorMessage(cause))); }}><Icon name="note" /><span>{t('Scratchpad')}</span></button>}
+          {desktopAvailable && !onPhone && <button type="button" className="nav-link" {...importButton} data-tooltip={t('Import audio or drop a file here')}><Icon name="download" /><span>{t('Import audio')}</span></button>}
+          {desktopAvailable && !onPhone && <button type="button" className="nav-link" aria-label={t('Scratchpad')} data-tooltip={t('Scratchpad')} onClick={() => { api.openScratchpad().catch((cause: unknown) => toast(errorMessage(cause))); }}><Icon name="note" /><span>{t('Scratchpad')}</span></button>}
           {link('settings', t('Settings'), 'sliders')}
         </div>
       </aside>
       <main key={page}><Scroll><div className="page">
         {page === 'home' && <HomePage dictation={dictation} store={store} setup={setup} onSetup={() => welcome.show(1)} showCards={showCards} onHideCards={hideCards} onOpen={(next) => { if (next === 'models') { setSection('models'); openPage('settings'); } else openPage(next); }} />}
-        {page === 'history' && <HistoryPage dictation={dictation} initialQuery={historyQuery} learnCorrections={store.settings?.learn_corrections ?? !desktopAvailable} />}
+        {page === 'history' && <HistoryPage action={onPhone && <Button icon="download" {...importButton}>{t('Import audio')}</Button>} dictation={dictation} initialQuery={historyQuery} learnCorrections={store.settings?.learn_corrections ?? !desktopAvailable} />}
         {page === 'insights' && <InsightsPage dictation={dictation} onSearchHistory={(word) => { setHistoryQuery(word); setPage('history'); }} />}
         {page === 'dictionary' && <DictionaryPage showCards={showCards} onHideCards={hideCards} />}
         {page === 'settings' && <SettingsPage appUpdate={appUpdate} canInstall={canImport} section={section} onSection={setSection} store={store} downloads={downloads} setup={setup} onIntroduction={() => welcome.show(0)} theme={theme} onTheme={setTheme} showCards={showCards} onShowCards={changeCards} />}

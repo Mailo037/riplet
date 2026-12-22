@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { onPhone } from './platform';
 import { t, translate, type Text, type Values } from './i18n';
 import {
   api, desktopAvailable, errorMessage, isCancelled, rawMessage,
-  type Dock, type ModelDownloadProgress, type ModelKind, type RuntimeStatus, type Settings, type Snapshot,
+  type Dock, type ModelDownloadProgress, type ModelKind, type Permission, type RuntimeStatus, type Settings, type Snapshot,
 } from './ipc';
 
 // Only the visible meters need the frequent audio events.
@@ -64,6 +65,33 @@ export function useHistoryVersion() {
     };
   }, []);
   return version;
+}
+
+// The person gives a permission in System Settings, not here, so look until it is there.
+export function useTypingAccess(watch: boolean) {
+  const [access, setAccess] = useState<Permission | null>(null);
+  useEffect(() => {
+    if (!desktopAvailable) { setAccess('granted'); return; }
+    if (!watch) return;
+    let active = true;
+    let timer = 0;
+    const look = () => {
+      api.getPermissions().then(({ typing }) => {
+        if (!active) return;
+        setAccess(typing);
+        if (typing !== 'granted') timer = window.setTimeout(look, 1000);
+      }).catch(() => { /* Riplet says so when it cannot type. */ });
+    };
+    look();
+    window.addEventListener('focus', look);
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener('focus', look); };
+  }, [watch]);
+  return access;
+}
+
+export function useTypingAllowed(watch: boolean) {
+  const access = useTypingAccess(watch);
+  return access && access === 'granted';
 }
 
 // Keep the bar in sync without starting the main window's model checks.
@@ -431,7 +459,8 @@ export function useWelcome(store: SettingsStore) {
   useEffect(() => {
     if (open !== null || checkedVersion < 0) return;
     if (!ready) setOpen(false);
-    else if (ready.speech) finish();
+    // On a phone it also turns on the keyboard, so there it comes back until its end.
+    else if (ready.speech && !onPhone) finish();
     else setOpen(true);
   }, [open, ready, checkedVersion, finish]);
   return { open, start, show: (step: number) => { setStart(step); setOpen(true); }, finish };
@@ -461,7 +490,7 @@ export function useMicrophone(microphone: string | null) {
     finally { setTesting(false); }
   }
   const names = microphone && !microphones.includes(microphone) ? [microphone, ...microphones] : microphones;
-  const options = [{ value: '', label: t('Windows default') }, ...names.map((name) => ({ value: name, label: name }))];
+  const options = [{ value: '', label: t('System default') }, ...names.map((name) => ({ value: name, label: name }))];
   return { options, testing, heard, result, error, test, reset };
 }
 
@@ -481,7 +510,7 @@ export function useAppUpdate() {
         setMessage(['Checking for updates…']);
         const next = await api.checkForUpdates();
         setUpdate(next);
-        setMessage(next ? ['Version {version} is ready. Riplet will restart.', { version: next.version }] : ['Riplet is up to date.']);
+        setMessage(next ? [onPhone ? 'Version {version} is ready to download.' : 'Version {version} is ready. Riplet will restart.', { version: next.version }] : ['Riplet is up to date.']);
       }
     } catch {
       setMessage([update ? 'Could not install the update. Try again.' : 'Could not check for updates. Check your connection and try again.']);

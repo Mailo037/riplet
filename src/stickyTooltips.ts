@@ -28,16 +28,22 @@ export function useStickyTooltips() {
       if (!text || !next.isConnected) { hide(); return; }
       const sidebar = next.closest('.sidebar');
       if (next.classList.contains('nav-link') && sidebar && !sidebar.closest('.sidebar-collapsed')) { hide(); return; }
+      // Beside the sidebar and menus, so the tip never covers the next row.
+      // A menu is still growing while it opens, so its final place comes from its layout.
+      const menu = next.closest<HTMLElement>('.menu');
+      const beside = sidebar ?? menu;
+      const box = next.getBoundingClientRect();
+      const left = menu ? menu.offsetLeft : box.left;
+      const right = menu ? left + menu.offsetWidth : box.right;
       const from = travel ? tip.getBoundingClientRect() : null;
       label.textContent = text;
-      const box = next.getBoundingClientRect();
       const size = tip.getBoundingClientRect();
       const maxX = Math.max(8, innerWidth - size.width - 8);
       const maxY = Math.max(8, innerHeight - size.height - 8);
-      let x = sidebar ? box.right + 12 : box.left + (box.width - size.width) / 2;
-      let y = sidebar ? box.top + (box.height - size.height) / 2 : box.bottom + 8;
-      if (sidebar && x > maxX) x = box.left - size.width - 12;
-      if (!sidebar && y > maxY) y = box.top - size.height - 8;
+      let x = beside ? right + 12 : box.left + (box.width - size.width) / 2;
+      let y = beside ? box.top + (box.height - size.height) / 2 : box.bottom + 8;
+      if (beside && x > maxX) x = left - size.width - 12;
+      if (!beside && y > maxY) y = box.top - size.height - 8;
       x = Math.max(8, Math.min(Math.round(x), maxX));
       y = Math.max(8, Math.min(Math.round(y), maxY));
       label.classList.add('no-anim');

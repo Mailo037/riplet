@@ -34,7 +34,7 @@ const DOT = 3;
 
 // Your voice starts in the middle and runs outwards. Silence stays flat.
 // Drawn frame by frame outside React, and only while something moves.
-function VoiceWave({ live, bars, upright }: { live: boolean; bars: number; upright: boolean }) {
+export function VoiceWave({ live, bars, upright }: { live: boolean; bars: number; upright: boolean }) {
   const wave = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const items = Array.from(wave.current?.children ?? []) as HTMLElement[];
@@ -103,7 +103,7 @@ function stageCorner(dock: Dock) {
 }
 
 // Keeps the end of a long dictation. Each word keeps its number, so only new words fade in.
-function lastWords(text: string) {
+export function lastWords(text: string) {
   const words = text.split(/\s+/).filter(Boolean);
   const first = Math.max(0, words.length - 120);
   return words.slice(first).map((word, index) => ({ word, id: first + index }));
@@ -140,6 +140,8 @@ export function Overlay() {
   const [settling, setSettling] = useState(false);
   const pressed = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
+  // This press closed the menu, so it does nothing else.
+  const dismissed = useRef(false);
   useEffect(() => {
     const suppressNativeMenu = (event: MouseEvent) => event.preventDefault();
     document.addEventListener('contextmenu', suppressNativeMenu, true);
@@ -147,6 +149,8 @@ export function Overlay() {
   }, []);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const measure = useRef<HTMLParagraphElement>(null);
+  const speak = useRef<HTMLSpanElement>(null);
+  const [speakWidth, setSpeakWidth] = useState(0);
   const { mode, step, label } = phaseDetails(snapshot);
   const recording = mode === 'recording';
   const paused = recording && !!snapshot?.paused;
@@ -167,7 +171,9 @@ export function Overlay() {
   }, [active, lingering, snapshot, problem]);
 
   const dragging = near !== null;
-  const open = (active || lingering) && !dragging;
+  // Scratchpad shows its own dictation. Only a problem of the pill itself still opens it.
+  const quiet = !!snapshot?.in_scratchpad && !failed && !error;
+  const open = (active || lingering) && !dragging && !quiet;
   const failure = open && !active ? problem : null;
   const atSide = isSide(dock);
   // Problems need whole sentences, so they stay level everywhere.
@@ -199,6 +205,13 @@ export function Overlay() {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  // "Speak" is longer in some languages, so the pill wakes up as wide as its word needs.
+  useEffect(() => {
+    if (!speak.current) return;
+    const observer = new ResizeObserver(([entry]) => setSpeakWidth(Math.ceil(entry.contentRect.width)));
+    observer.observe(speak.current);
+    return () => observer.disconnect();
+  }, []);
 
   const side = failure ? NORMAL.side : upright && dock === 'left' ? layout.row + 4 : layout.side;
   const textWidth = failure ? PROBLEM.textWidth : upright ? layout.upright.textWidth : layout.textWidth;
@@ -208,7 +221,7 @@ export function Overlay() {
   const wake = atSide ? (compact ? REST_HOVER_UPRIGHT_COMPACT : REST_HOVER_UPRIGHT) : compact ? REST_HOVER_COMPACT : REST_HOVER;
   const beside = translation !== 'off' ? wake.translate : 0;
   const still = turn(compact && !dragging ? REST_COMPACT : REST, atSide);
-  const rest = !awake ? still : atSide ? { width: wake.width, height: wake.height + beside } : { width: wake.width + beside, height: wake.height };
+  const rest = !awake ? still : atSide ? { width: wake.width, height: wake.height + beside } : { width: Math.max(wake.width, speakWidth + (compact ? 24 : 32)) + beside, height: wake.height };
   const size = failure ? { width: side + box.width + (canRetry ? PROBLEM.actions : 44), height: Math.max(NORMAL.row, shown + PROBLEM.padding) }
     : done ? (upright ? layout.upright.done : layout.done)
     : open && upright ? { width: layout.row + (text ? layout.upright.textWidth + layout.side + 4 : 0), height: working && !starting ? layout.upright.noteLength : layout.upright.length }
@@ -260,7 +273,29 @@ export function Overlay() {
     return () => { void subscription.then((stop) => stop?.()); };
   }, []);
 
-  // Windows moves the pill until the button is released and it has slid to its new place.
+  // Only macOS sends this. Its web view knows clicks, but not a pointer that just rests on the pill.
+  const openMenu = useRef(menuOpen);
+  openMenu.current = menuOpen;
+  useEffect(() => {
+    if (!desktopAvailable) return;
+    let under: Element | null = null;
+    const subscription = api.onOverlayPointer((place) => {
+      const found = place && document.elementFromPoint(...place);
+      const button = found?.closest('button') ?? null;
+      if (button !== under) {
+        under?.classList.remove('hover');
+        button?.classList.add('hover');
+        under = button;
+      }
+      setHover(!!found?.closest('.pill'));
+      if (!openMenu.current) return;
+      if (found?.closest('.overlay-context-menu')) cancelMenuClose();
+      else if (!place) scheduleMenuClose();
+    }).catch(() => undefined);
+    return () => { void subscription.then((stop) => stop?.()); };
+  }, []);
+
+  // The system moves the pill until the button is released and it has slid to its new place.
   // The turned pill and the upright one look the same there, so swapping them must not be animated.
   async function drag() {
     dragged.current = true;
@@ -299,6 +334,8 @@ export function Overlay() {
   return <main className="overlay" data-dock={dock} style={{ ...STAGE, ...stageCorner(dock) }}
     onPointerDownCapture={(event) => {
       dragged.current = false;
+      dismissed.current = menuOpen && !menuRef.current?.contains(event.target as Node);
+      if (dismissed.current) { cancelMenuClose(); setMenuOpen(false); }
       pressed.current = desktopAvailable && !menuOpen && !dragging && event.button === 0 && event.pointerType === 'mouse' ? { x: event.screenX, y: event.screenY } : null;
     }}
     onPointerUpCapture={() => { pressed.current = null; }}
@@ -306,23 +343,23 @@ export function Overlay() {
       const start = pressed.current;
       if (start && event.buttons & 1 && Math.hypot(event.screenX - start.x, event.screenY - start.y) > DRAG_START) void drag();
     }}
-    onClickCapture={(event) => { if (dragged.current) { event.preventDefault(); event.stopPropagation(); } }}
-    onContextMenuCapture={(event) => { event.preventDefault(); event.stopPropagation(); if (dragging) return; cancelMenuClose(); setMenuOpen(true); }}>
-    <div ref={menuRef} className={`overlay-context-menu ${menuOpen ? 'on' : ''}`} role="menu" onPointerDown={(event) => event.stopPropagation()} onPointerEnter={cancelMenuClose} onPointerLeave={scheduleMenuClose}>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void toggle())}><Icon name={recording ? 'stop' : 'mic'} size={14} /><span>{recording ? t('Stop dictation') : t('Start dictation')}</span></button>
-      {translation !== 'off' && <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void translate())}><Icon name="text" size={14} /><span>{translateTo}</span></button>}
-      <button type="button" role="menuitemradio" aria-checked={compact} onClick={() => finishMenuAction(() => { void settings.save('compact_overlay', !compact); })}><Icon name="sidebar" size={14} /><span>{t('Compact bar')}</span><span className="overlay-menu-check">{compact && <Icon name="check" size={14} />}</span></button>
-      <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { void api.minimizeWindow(); })}><Icon name="minimize" size={14} /><span>{t('Minimize')}</span></button>
-      <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { void api.closeWindow(); })}><Icon name="close" size={14} /><span>{t('Close Riplet')}</span></button>
+    onClickCapture={(event) => { if (dragged.current || dismissed.current) { event.preventDefault(); event.stopPropagation(); } }}
+    onContextMenuCapture={(event) => { event.preventDefault(); event.stopPropagation(); if (dragging || dismissed.current) return; cancelMenuClose(); setMenuOpen(true); }}>
+    <div ref={menuRef} className={`menu overlay-context-menu ${menuOpen ? 'on' : ''}`} role="menu" onPointerDown={(event) => event.stopPropagation()} onPointerEnter={cancelMenuClose} onPointerLeave={scheduleMenuClose}>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void toggle())}><span className="menu-icon"><Icon name={recording ? 'stop' : 'mic'} size={16} /></span><span>{recording ? t('Stop dictation') : t('Start dictation')}</span></button>
+      {translation !== 'off' && <button type="button" role="menuitem" disabled={busy} onClick={() => finishMenuAction(() => void translate())}><span className="menu-icon"><Icon name="text" size={16} /></span><span>{translateTo}</span></button>}
+      <button type="button" role="menuitem" onClick={() => finishMenuAction(() => { api.openMain().catch((cause: unknown) => setFailed(errorMessage(cause))); })}><span className="menu-icon"><Icon name="popout" size={16} /></span><span>{t('Open Riplet')}</span></button>
+      <button type="button" role="menuitemradio" aria-checked={compact} onClick={() => finishMenuAction(() => { void settings.save('compact_overlay', !compact); })}><span className="menu-icon"><Icon name="sidebar" size={16} /></span><span>{t('Compact bar')}</span><span className="menu-check">{compact && <Icon name="check" size={16} />}</span></button>
+      <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { api.quit().catch((cause: unknown) => setFailed(errorMessage(cause))); })}><span className="menu-icon"><Icon name="close" size={16} /></span><span>{t('Quit Riplet')}</span></button>
     </div>
     <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''} ${upright ? 'upright' : ''} ${awake ? 'awake' : ''} ${dragging ? 'dragging' : ''} ${near && isSide(near) !== atSide ? 'turned' : ''} ${settling ? 'settling' : ''}`} style={size} aria-label={t('Dictation')}
       onPointerEnter={() => setHover(true)} onPointerMove={() => setHover(!dragging)} onPointerLeave={() => setHover(false)}>
       <div className="pill-rest" inert={open}>
-        <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? t('Review dictation') : t('Start dictation')} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void toggle()}>
+        <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? t('Review dictation') : recording ? t('Stop dictation') : t('Start dictation')} disabled={!desktopAvailable || busy || mode === 'waiting' || working} onClick={() => void toggle()}>
           <span className="pill-dots" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</span>
-          <span className="pill-speak" style={atSide ? { bottom: beside } : { right: beside }}><Icon name={snapshot?.review ? 'text' : 'mic'} size={compact ? 14 : 16} />{!atSide && (snapshot?.review ? t('Review') : t('Speak'))}</span>
+          <span className="pill-speak" style={atSide ? { bottom: beside } : { right: beside }}><span ref={speak}><Icon name={snapshot?.review ? 'text' : recording ? 'stop' : 'mic'} size={compact ? 14 : 16} />{!atSide && !recording && (snapshot?.review ? t('Review') : t('Speak'))}</span></span>
         </button>
-        {translation !== 'off' && <button type="button" className="pill-rest-translate" aria-label={translateTo} title={translateTo} disabled={!desktopAvailable || busy || mode === 'waiting'} onClick={() => void translate()}>{translation === 'de' ? 'De' : 'En'}</button>}
+        {translation !== 'off' && <button type="button" className="pill-rest-translate" aria-label={translateTo} title={translateTo} disabled={!desktopAvailable || busy || mode === 'waiting' || active} onClick={() => void translate()}>{translation === 'de' ? 'De' : 'En'}</button>}
       </div>
       <div className={`pill-text ${box.height > shown ? 'more' : ''}`} style={{ height: shown, top: failure || upright ? (size.height - shown) / 2 : dock.startsWith('top') ? layout.row : layout.top, left: side }} aria-hidden="true">
         <p ref={measure} className={failure ? '' : hint ? 'pill-hint' : 'live-words'} style={{ maxWidth: textWidth, transform: `translateY(${shown - box.height}px)` }}>{copy}</p>
@@ -331,13 +368,13 @@ export function Overlay() {
         {(!failure || canRetry) && <button type="button" className={`pill-record ${active ? '' : 'symbol'}`} aria-label={recording ? t('Stop') : failure ? t('Try again') : working ? t('Working') : t('Done')} disabled={busy || !(recording || failure)} onClick={() => void toggle()}><i /><Icon name={failure ? 'redo' : 'check'} size={16} /></button>}
         {recording && <button type="button" className="pill-close pill-pause" aria-label={paused ? t('Resume') : t('Pause')} disabled={busy} onClick={() => void pause()}><Icon name={paused ? 'play' : 'pause'} size={16} /></button>}
         <span className="pill-middle">
-          <VoiceWave upright={upright} bars={upright ? layout.upright.bars : layout.bars} live={recording && !paused} />
+          <VoiceWave upright={upright} bars={upright ? layout.upright.bars : layout.bars} live={recording && !paused && !quiet} />
           <span key={note} className="pill-note" aria-hidden="true">{note}</span>
         </span>
         {recording && !compact && <ElapsedTime paused={paused} />}
         {!done && <button type="button" className="pill-close pill-dismiss" aria-label={active ? t('Cancel') : t('Close')} disabled={(busy && active) || snapshot?.phase === 'inserting'} onClick={() => { if (active) void cancel(); else { setHidden(snapshot); setFailed(null); } }}><Icon name="close" size={14} /></button>}
       </div>
-      <span className="pill-status" role="status">{problem || (active || finished ? label : '')}</span>
+      <span className="pill-status" role="status">{quiet ? '' : problem || (active || finished ? label : '')}</span>
     </section>
   </main>;
 }

@@ -7,7 +7,9 @@ button:disabled { cursor: default; }
 h1, h2, h3, p { margin: 0; }
 h1 { margin-bottom: var(--s4); font-size: var(--title); font-weight: 600; line-height: 1.25; letter-spacing: -.015em; }
 h2 { margin: var(--s5) 0 var(--s2); font-size: var(--small); font-weight: 600; color: var(--ink-3); }
-:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--ink-3); }
+/* Keyboard focus tints the fill. Nothing in Riplet gets a line around it. */
+:focus-visible { outline: none; }
+:is(button, a, summary):focus-visible { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--ink) 14%, transparent); }
 ::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
@@ -24,6 +26,7 @@ h2 { margin: var(--s5) 0 var(--s2); font-size: var(--small); font-weight: 600; c
 .button.main:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
 .button.danger { background: var(--danger); color: var(--surface); }
 .button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 88%, var(--ink)); }
+.button.remove:not(.icon-button), .button.icon-button.remove:is(:hover, :focus-visible):not(:disabled) { color: var(--danger); }
 .button svg { flex: none; display: block; transition: transform var(--calm) var(--ease); }
 .button.turned svg { transform: rotate(180deg); }
 .button.spin svg { animation: spin 1s linear infinite; }
@@ -42,13 +45,14 @@ h2 { margin: var(--s5) 0 var(--s2); font-size: var(--small); font-weight: 600; c
 .icon-button:not(.main) { background: none; color: var(--ink-3); }
 .icon-button:not(.main):hover:not(:disabled) { background: var(--lift); color: var(--ink); }
 .select { width: 210px; justify-content: space-between; gap: var(--s2); padding: 0 var(--s3); font-weight: 500; }
-.select span { overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.select span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .field { width: 100%; height: var(--control); padding: 0 var(--s3); border-radius: var(--radius); background: var(--tile); }
+.field:focus-visible { background: var(--lift); }
 .field::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .toggle { width: 40px; height: 24px; flex: none; padding: 3px; border-radius: var(--radius); background: var(--ink-4); transition: background var(--calm) var(--ease); }
 .toggle span { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); transition: transform var(--calm) var(--ease); }
-.toggle[aria-checked='true'] { background: var(--accent); }
-.toggle[aria-checked='true'] span { transform: translateX(16px); }
+.toggle:is([aria-checked='true'], [data-on='true']) { background: var(--accent); }
+.toggle:is([aria-checked='true'], [data-on='true']) span { transform: translateX(16px); }
 .segments { display: flex; gap: var(--s1); padding: var(--s1); border-radius: var(--radius); background: var(--lift); }
 .segments button { height: 28px; padding: 0 var(--s3); border-radius: var(--radius-in); font-weight: 500; line-height: 1; white-space: nowrap; transition: background var(--calm) var(--ease), color var(--quick); }
 .segments [aria-pressed='true'] { background: var(--surface); }
@@ -83,6 +87,9 @@ h2 { margin: var(--s5) 0 var(--s2); font-size: var(--small); font-weight: 600; c
 /* Logo (20px at left 18px) shares exact 28px horizontal center axis with sidebar icons. */
 .titlebar { height: var(--bar); flex: none; display: flex; align-items: center; gap: var(--s2); padding-left: 18px; font-weight: 600; user-select: none; }
 .titlebar > img { display: block; flex: none; }
+/* Room for the buttons that macOS draws itself. */
+.traffic-lights { width: 60px; flex: none; }
+.titlebar:has(.traffic-lights) { padding-right: var(--s2); }
 .titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--s1); }
 .titlebar-actions + .window-buttons { margin-left: var(--s1); }
 .titlebar-sidebar, .theme-button { width: 30px; height: 30px; border-radius: var(--radius-in); }
@@ -218,9 +225,9 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .row-more p { max-width: 68ch; padding-bottom: var(--s4); white-space: pre-wrap; overflow-wrap: anywhere; }
 .row-more .actions { padding-bottom: var(--s4); }
 .row-more .button { padding-inline: var(--s3); font-size: var(--body); }
+.row-more .icon-button { padding: 0; background: var(--lift); color: var(--ink); }
 .entry-edit { max-width: 68ch; padding-bottom: var(--s4); }
 .entry-edit textarea { width: 100%; min-height: 112px; max-height: 280px; padding: var(--s3); resize: vertical; border-radius: var(--radius); background: var(--surface); line-height: 1.6; }
-.entry-edit textarea:focus-visible { outline: none; }
 .entry-edit .actions { padding-top: var(--s3); padding-bottom: 0; }
 .history-learn { max-width: 68ch; margin-bottom: var(--s4); padding: var(--s3); }
 .history-learn p { padding: var(--s1) 0 var(--s2); }
@@ -247,17 +254,22 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .menu .scroll { height: auto; max-height: inherit; scroll-padding-block: var(--s6); }
 .menu .scroll > div { padding: var(--s1); display: grid; gap: 2px; }
 .menu button { width: 100%; min-height: var(--s6); display: flex; align-items: center; gap: var(--s2); padding: var(--row-inset) var(--s3); border-radius: var(--radius-in); text-align: left; line-height: 1.35; overflow-wrap: anywhere; transition: background var(--quick); }
-.menu button:hover, .menu button:focus { background: var(--surface); outline: 0; }
+/* The pointer moves the focus, so only one entry is ever marked. */
+.menu button:focus { background: var(--surface); box-shadow: none; }
 .menu button:disabled { opacity: .5; }
 .menu:has(.menu-detail) { width: min(340px, 100vw - var(--s4)); max-width: none; }
 .menu:has(.menu-detail) button { min-height: 44px; padding-block: 6px; font-weight: 500; }
 .menu-detail, .menu-action { display: block; font-size: var(--small); color: var(--ink-2); font-weight: 400; }
 .menu-detail { margin-top: 2px; }
-.menu-action { margin-left: auto; white-space: nowrap; text-align: right; }
-.menu .danger { margin-top: var(--s1); color: var(--danger); }
+.menu-action { margin-left: auto; padding-left: var(--s3); display: flex; align-items: center; gap: var(--s1); white-space: nowrap; }
+.menu .danger { position: relative; color: var(--danger); }
+/* A faint line keeps the red entry apart from the others. */
+.menu .danger:not(:first-child) { margin-top: 7px; }
+.menu .danger:not(:first-child)::before { content: ''; position: absolute; inset: -5px var(--s3) auto; height: 1px; background: color-mix(in srgb, var(--ink) 12%, transparent); pointer-events: none; }
 .menu-icon, .menu-check { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--ink-2); }
 .menu button[aria-checked='true'] .menu-check { color: var(--accent); }
 .menu-check { margin-left: auto; }
+.menu-action + .menu-check { margin-left: 0; }
 .menu .danger .menu-icon { color: var(--danger); }
 .menu-icon svg { display: block; }
 .shade { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--shade); opacity: 0; visibility: hidden; transition: opacity var(--calm) var(--ease), visibility var(--calm); }
@@ -281,16 +293,12 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .overlay:is([data-dock='left'], [data-dock='right']) { align-items: center; }
 .overlay[data-dock$='left'] { justify-content: flex-start; }
 .overlay[data-dock$='right'] { justify-content: flex-end; }
-.overlay-context-menu { position: absolute; z-index: 60; bottom: 40px; left: 50%; transform-origin: bottom center; width: max-content; min-width: 156px; max-width: calc(100vw - 16px); padding: 4px; font-size: 13px; border-radius: var(--radius); background: var(--lift); box-shadow: 0 8px 24px var(--shade); opacity: 0; visibility: hidden; transform: translateX(var(--shift, -50%)) scale(.97); transition: opacity var(--quick), transform var(--quick) var(--ease), visibility var(--quick); }
-.overlay-context-menu.on { opacity: 1; visibility: visible; transform: translateX(var(--shift, -50%)); }
-.overlay-context-menu button { width: 100%; min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 8px; white-space: nowrap; border-radius: var(--radius-in); text-align: left; transition: background var(--quick); }
-.overlay-context-menu button:hover, .overlay-context-menu button:focus { background: var(--surface); outline: 0; }
-.overlay-context-menu button:disabled { opacity: .5; }
-.overlay-context-menu svg { color: var(--ink-2); }
-.overlay-context-menu .danger { margin-top: 2px; color: var(--danger); }
-.overlay-context-menu .danger svg { color: var(--danger); }
-.overlay-menu-check { width: 14px; margin-left: auto; padding-left: var(--s2); box-sizing: content-box; }
-.overlay-context-menu .overlay-menu-check svg { color: var(--accent); }
+/* The same menu as everywhere, placed beside the pill. The bar never has the keyboard, so the pointer alone marks an entry. */
+.overlay-context-menu { position: absolute; z-index: 60; bottom: 40px; left: 50%; display: grid; gap: 2px; padding: var(--s1); transform-origin: bottom center; transform: translateX(var(--shift, -50%)) scale(.97); }
+.overlay-context-menu.on { transform: translateX(var(--shift, -50%)); }
+.overlay-context-menu button { white-space: nowrap; }
+.overlay-context-menu button:not(:hover, .hover) { background: none; }
+.overlay-context-menu button:is(:hover, .hover):not(:disabled) { background: var(--surface); }
 /* No outline: the fill is darker than dark apps. The shadow must fit in `ROOM` in `dock.rs`. */
 .pill { --grow: 280ms cubic-bezier(.22, 1.12, .36, 1); position: relative; flex: none; overflow: hidden; border-radius: 22px; background: var(--bar-fill); box-shadow: 0 1px 6px #0006; transition: width var(--grow), height var(--grow), transform var(--quick) var(--ease), rotate var(--calm) var(--ease), background var(--quick); }
 .pill:not(.open, .dragging):active { transform: scale(.96); }
@@ -306,15 +314,17 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .pill:not(.open) .pill-row { transition: none; }
 .pill-rest, .pill-rest-start { position: absolute; inset: 0; width: 100%; }
 .pill-rest-translate { position: absolute; right: 6px; top: 50%; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); font-weight: 600; opacity: 0; visibility: hidden; transform: translateY(-50%) scale(.85); transition: opacity var(--quick), visibility 0s linear var(--quick), transform var(--calm) var(--ease), background var(--quick), color var(--quick); }
-.pill-rest-translate:hover { color: var(--ink); background: var(--lift); }
+.pill-rest-translate:is(:hover, .hover) { color: var(--ink); background: var(--lift); }
 .pill.compact .pill-rest-translate { width: 22px; height: 22px; right: 5px; font-size: 12px; }
 .pill.open .pill-rest, .pill:not(.open) .pill-row, .pill:not(.open) .pill-text { opacity: 0; }
 .pill-dots, .pill-speak { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; transition: opacity var(--quick) ease-out, transform var(--calm) var(--ease), visibility 0s linear; }
 .pill-dots { gap: var(--s1); }
 .pill-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink-2); }
 .pill.compact:not(.awake, .dragging) .pill-dots { opacity: 0; visibility: hidden; }
-.pill-speak { gap: var(--s2); padding-right: var(--s1); font-weight: 600; opacity: 0; visibility: hidden; transform: scale(.85); }
-.pill.compact .pill-speak { gap: 6px; font-size: 13px; }
+.pill-speak > span { flex: none; display: flex; align-items: center; gap: var(--s2); }
+.pill-speak { padding-right: var(--s1); font-weight: 600; opacity: 0; visibility: hidden; transform: scale(.85); }
+.pill.compact .pill-speak { font-size: 13px; }
+.pill.compact .pill-speak > span { gap: 6px; }
 .pill-speak .icon { color: var(--accent); }
 .pill.awake .pill-dots { opacity: 0; transform: scale(1.5); }
 .pill.awake .pill-speak { opacity: 1; visibility: visible; transform: none; }
@@ -329,7 +339,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .failed .pill-record { order: 1; margin-left: auto; background: none; }
 .failed .pill-dismiss { order: 2; background: none; }
 .failed .pill-record + .pill-middle + .pill-dismiss { margin-left: 0; }
-.failed .pill-record:hover, .failed .pill-dismiss:hover { background: var(--lift); }
+.failed .pill-record:is(:hover, .hover), .failed .pill-dismiss:is(:hover, .hover) { background: var(--lift); }
 .live-words { font-style: italic; }
 .live-words span { animation: word 180ms ease-out; }
 @keyframes word { from { opacity: 0; } }
@@ -347,9 +357,9 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 /* Orange fills the button only while the microphone is on. */
 .pill-record { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .recording .pill-record { color: var(--on-accent); background: var(--accent); }
-.recording .pill-record:hover { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); }
+.recording .pill-record:is(:hover, .hover) { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); }
 .paused .pill-record { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.paused .pill-record:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.paused .pill-record:is(:hover, .hover) { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .pill-record > * { grid-area: 1 / 1; transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), filter 240ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1), border-radius var(--calm) var(--ease); }
 .pill-record i { width: 10px; height: 10px; border-radius: 5px; background: currentColor; }
 .recording .pill-record i { border-radius: 3px; }
@@ -360,7 +370,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .working .pill-record::after { animation-delay: -.7s; }
 @keyframes ripple { from { opacity: .45; transform: scale(.25); } to { opacity: 0; transform: scale(1); } }
 .pill-close { color: var(--ink-3); background: var(--lift); }
-.pill-close:hover { color: var(--ink); background: color-mix(in srgb, var(--lift) 85%, var(--ink)); }
+.pill-close:is(:hover, .hover) { color: var(--ink); background: color-mix(in srgb, var(--lift) 85%, var(--ink)); }
 .pill-record:active, .pill-close:active { transform: scale(.92); }
 /* In the middle of the pill, not of the space that is left. */
 .pill-middle { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }

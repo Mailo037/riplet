@@ -97,12 +97,18 @@ impl AudioBuffer {
     }
 }
 
+/// macOS keeps a callback in here that is not marked for use on several threads. Riplet only
+/// moves the stream and drops it once, always behind the lock of the recording.
+struct Microphone(#[allow(dead_code)] Stream);
+#[cfg(target_os = "macos")]
+unsafe impl Send for Microphone {}
+
 pub struct Capture {
-    stream: Stream,
+    stream: Microphone,
     feed: AudioFeed,
     error: Arc<Mutex<Option<String>>>,
     // Keep playback ducking alive for exactly the lifetime of a recording.
-    duck: Option<crate::windows::DuckGuard>,
+    duck: Option<crate::platform::DuckGuard>,
     duck_enabled: bool,
 }
 
@@ -183,6 +189,7 @@ impl Capture {
     }
 
     pub fn start_with_duck(selected: Option<&str>, duck_audio: bool) -> Result<Self, String> {
+        crate::platform::microphone_ready()?;
         let host = cpal::default_host();
         let device = if let Some(name) = selected {
             host.input_devices()
@@ -205,7 +212,7 @@ impl Capture {
         let config = supported.config();
         let buffer = AudioBuffer::new(sample_rate)?;
         let duck = if duck_audio {
-            Some(crate::windows::DuckGuard::start()?)
+            Some(crate::platform::DuckGuard::start()?)
         } else {
             None
         };
@@ -261,7 +268,7 @@ impl Capture {
             .play()
             .map_err(|e| format!("Could not start the microphone: {e}"))?;
         Ok(Self {
-            stream,
+            stream: Microphone(stream),
             feed,
             error,
             duck,
@@ -275,7 +282,7 @@ impl Capture {
 
     pub fn set_paused(&mut self, paused: bool) -> Result<(), String> {
         if self.duck_enabled && !paused && self.duck.is_none() {
-            self.duck = Some(crate::windows::DuckGuard::start()?);
+            self.duck = Some(crate::platform::DuckGuard::start()?);
         }
         self.feed
             .buffer

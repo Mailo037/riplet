@@ -24,14 +24,9 @@ fn engine(configured: &str, kind: &str) -> EngineStatus {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let available = match command.spawn() {
+    let available = match crate::platform::spawn(&mut command) {
         Ok(mut child) => {
-            let _tree = crate::process::ProcessTree::attach(&child);
+            let _tree = crate::platform::ProcessTree::attach(&child);
             let deadline = Instant::now() + Duration::from_secs(3);
             loop {
                 match child.try_wait() {

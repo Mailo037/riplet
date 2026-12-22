@@ -47,7 +47,7 @@ export function NotesPanel({ open, notes, current, query, locked, onSearch, onSe
           <div className="pad-row-actions">
             {note.id !== current && <IconButton icon="popout" size={16} label={t('Open in new window')} onClick={() => onWindow(note.id)} />}
             {/* The row is gone afterwards, so the focus needs a new home. */}
-            <IconButton icon="trash" size={16} label={t('Delete')} disabled={locked} onClick={() => { field.current?.focus({ preventScroll: true }); onDelete(note.id); }} />
+            <IconButton className="remove" icon="trash" size={16} label={t('Delete')} disabled={locked} onClick={() => { field.current?.focus({ preventScroll: true }); onDelete(note.id); }} />
             <IconButton className="pad-row-pin" icon={note.pinned ? 'pinned' : 'pin'} size={16} label={note.pinned ? t('Unpin') : t('Pin to top')} aria-pressed={note.pinned} onClick={() => onPin(note)} />
           </div>
         </div>)}

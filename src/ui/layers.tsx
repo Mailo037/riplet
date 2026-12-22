@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { Button, Scroll } from './base';
 import { Icon, type IconName } from './Icon';
 
-export interface MenuItem { label: string; detail?: string; action?: string; icon?: IconName; checked?: boolean; danger?: boolean; disabled?: boolean; run: () => void }
+export interface MenuItem { label: string; detail?: string; tooltip?: string; action?: ReactNode; icon?: IconName; checked?: boolean; danger?: boolean; disabled?: boolean; run: () => void }
 interface Question { title: string; text: string; action: string }
 type MenuAnchor = { x: number; y: number } | DOMRect;
 interface Layers {
@@ -30,9 +30,14 @@ export function LayersProvider({ children }: { children: ReactNode }) {
   const before = useRef<HTMLElement | null>(null);
   const answer = useRef<((yes: boolean) => void) | null>(null);
   const timer = useRef(0);
+  // This press on the menu's own button closed it. The click that follows must not open it again.
+  const closedByPress = useRef(false);
 
   const layers = useMemo<Layers>(() => ({
     openMenu: (items, anchor) => {
+      const closed = closedByPress.current;
+      closedByPress.current = false;
+      if (closed && 'bottom' in anchor) return;
       if (!menuRef.current?.contains(document.activeElement)) before.current = document.activeElement as HTMLElement | null;
       setMenu({ items, anchor, open: true });
     },
@@ -82,7 +87,22 @@ export function LayersProvider({ children }: { children: ReactNode }) {
     (element.querySelector<HTMLElement>('[aria-checked=true]') ?? element.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
   }, [menu]);
   useEffect(() => {
+    const forget = () => { closedByPress.current = false; };
+    document.addEventListener('pointerdown', forget, true);
+    document.addEventListener('keydown', forget, true);
+    return () => {
+      document.removeEventListener('pointerdown', forget, true);
+      document.removeEventListener('keydown', forget, true);
+    };
+  }, []);
+  useEffect(() => {
     if (!menu.open) return;
+    const { anchor } = menu;
+    const press = (event: globalThis.PointerEvent) => {
+      const { clientX: x, clientY: y } = event;
+      if (event.button === 0 && 'bottom' in anchor && x >= anchor.left && x <= anchor.right && y >= anchor.top && y <= anchor.bottom) closedByPress.current = true;
+      outside(event);
+    };
     const outside = (event: Event) => { if (!(event.target instanceof Node && menuRef.current?.contains(event.target))) closeMenu(false); };
     const scroll = (event: Event) => {
       // A long file path scrolls back to its start on blur, without moving the menu anchor.
@@ -90,22 +110,27 @@ export function LayersProvider({ children }: { children: ReactNode }) {
       outside(event);
     };
     const leave = () => closeMenu(false);
-    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('pointerdown', press, true);
     document.addEventListener('scroll', scroll, true);
     window.addEventListener('resize', leave);
     window.addEventListener('blur', leave);
     return () => {
-      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('pointerdown', press, true);
       document.removeEventListener('scroll', scroll, true);
       window.removeEventListener('resize', leave);
       window.removeEventListener('blur', leave);
     };
-  }, [menu.open]);
+  }, [menu.open, menu.anchor]);
   useEffect(() => { if (question.open) keepRef.current?.focus(); }, [question.open]);
 
   return <Context.Provider value={layers}>
     {children}
-    <div ref={menuRef} className={`menu ${menu.open ? 'on' : ''}`} role="menu" inert={!menu.open} onContextMenu={(event) => event.preventDefault()} onKeyDown={(event) => {
+    <div ref={menuRef} className={`menu ${menu.open ? 'on' : ''}`} role="menu" inert={!menu.open} onContextMenu={(event) => event.preventDefault()} onPointerMove={(event) => {
+      // Scrolling with the keyboard also reports a move, but without any distance.
+      if (event.pointerType === 'touch' || (!event.movementX && !event.movementY)) return;
+      const button = (event.target as Element).closest<HTMLElement>('button:not(:disabled)');
+      if (button && button !== document.activeElement) button.focus({ preventScroll: true });
+    }} onKeyDown={(event) => {
       const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)')];
       const at = buttons.indexOf(document.activeElement as HTMLElement);
       const step = { ArrowDown: at + 1, ArrowUp: at - 1 + buttons.length, Home: 0, End: buttons.length - 1 }[event.key];
@@ -120,13 +145,13 @@ export function LayersProvider({ children }: { children: ReactNode }) {
     }}>
       <Scroll>{(() => {
         const hasIcons = menu.items.some((item) => item.icon || item.checked !== undefined);
-        return menu.items.map((item) => <button key={item.label} type="button" data-label={item.label} disabled={item.disabled} className={item.danger ? 'danger' : ''}
+        return menu.items.map((item) => <button key={item.label} type="button" data-label={item.label} data-tooltip={item.tooltip} disabled={item.disabled} className={item.danger ? 'danger' : ''}
           role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
           onClick={() => { closeMenu(); item.run(); }}>
           {hasIcons && <span className="menu-icon">{item.icon ? <Icon name={item.icon} size={16} /> : item.checked && <Icon name="check" size={16} />}</span>}
           <span>{item.label}{item.detail && <small className="menu-detail">{item.detail}</small>}</span>
-          {hasIcons && item.icon && <span className="menu-check">{item.checked && <Icon name="check" size={16} />}</span>}
           {item.action && <span className="menu-action">{item.action}</span>}
+          {hasIcons && item.icon && <span className="menu-check">{item.checked && <Icon name="check" size={16} />}</span>}
         </button>);
       })()}</Scroll>
     </div>

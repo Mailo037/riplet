@@ -1,30 +1,38 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { howToWords, Keys } from './HowTo';
-import { useMicrophone, type Dictation, type ModelDownloads, type SettingsStore } from './hooks';
+import { useMicrophone, useTypingAccess, type Dictation, type ModelDownloads, type SettingsStore } from './hooks';
 import { t, translate } from './i18n';
-import { desktopAvailable, type Settings } from './ipc';
+import { api, desktopAvailable, errorMessage, type Settings } from './ipc';
 import { languageOptions } from './languages';
 import { phaseDetails } from './phase';
+import { asksToType, onPhone } from './platform';
 import { setupAction, type Setup } from './Setup';
 import { Button, Select, Wave } from './ui/base';
 import './onboarding.css';
 
-const steps = [
+const allSteps = [
   { id: 'welcome', image: 'home-forest' },
   { id: 'download', image: 'card-moss' },
   { id: 'microphone', image: 'card-stones' },
+  { id: 'access', image: 'card-moss' },
   { id: 'try', image: 'dictionary-canopy' },
 ] as const;
+// A Mac asks before an app may type into other apps. A phone wants its keyboard turned on and chosen.
+const steps = allSteps.filter(({ id }) => id !== 'access' || asksToType);
 
 // Every step reports how far it is, from 0 to 1. The photo is blurred until then.
 type StepProps = { onClear: (clear: number) => void; next: () => void };
+
+function Sharpen({ text }: { text: string }) {
+  return <span className="sharpen" data-text={text}><span>{text}</span></span>;
+}
 
 function Stage({ title, children, action, error }: { title: string; children?: ReactNode; action?: ReactNode; error?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const counting = title.endsWith('%');
   return <div className="stage">
-    <h1 ref={heading} tabIndex={-1} aria-live={counting ? 'off' : 'polite'}><span key={counting ? 'percent' : title} className="sharpen">{title}</span></h1>
+    <h1 ref={heading} tabIndex={-1} aria-live={counting ? 'off' : 'polite'}><Sharpen key={counting ? 'percent' : title} text={title} /></h1>
     {children}
     <div className="stage-action">{action}</div>
     <p className="stage-error" role="alert">{error}</p>
@@ -38,7 +46,7 @@ function DownloadStep({ setup, downloads, onClear, next }: StepProps & { setup: 
   // Before the first paint, or "Skip" flashes on a finished step.
   useLayoutEffect(() => { onClear(percent / 100); }, [onClear, percent]);
   return <Stage title={ready ? t('All set') : setup.stage === 'checking' || (running && setup.percent === null) ? t('One moment') : running ? `${percent}%` : t('One download')}
-    error={setup.canUseCpu ? t('That did not work. Is your internet on?') : /enough space/i.test(downloads.cause ?? '') ? t('Your PC is out of space.') : setup.error || downloads.error}
+    error={setup.canUseCpu ? t('That did not work. Is your internet on?') : /enough space/i.test(downloads.cause ?? '') ? t('There is not enough space left.') : setup.error || downloads.error}
     action={ready || running ? <Button kind="main" onClick={next}>{t('Continue')}</Button> : <>
       <Button kind="main" disabled={!setup.canStart} onClick={() => void setup.start()}>{setupAction(setup)}</Button>
       {setup.canUseCpu && <Button onClick={() => void setup.start(true)}>{t('Try without graphics card')}</Button>}
@@ -62,6 +70,21 @@ function MicrophoneStep({ settings, store, onClear, next }: StepProps & { settin
         onChange={(value) => { reset(); void store.save('microphone', value || null); }} />
       <Select label={t('Language')} disabled={testing || !settings} value={settings?.language ?? 'auto'} options={languageOptions(false)}
         onChange={(value) => void store.save('language', value)} />
+    </div>
+  </Stage>;
+}
+
+// The switch looks like the one in System Settings and turns on together with it.
+function AccessStep({ onClear, next }: StepProps) {
+  const access = useTypingAccess(true);
+  const allowed = access === 'granted';
+  const [error, setError] = useState('');
+  useEffect(() => { onClear(allowed ? 1 : 0); }, [onClear, allowed]);
+  const ask = () => { api.askPermission('typing').catch((cause: unknown) => setError(errorMessage(cause))); };
+  return <Stage title={allowed ? t('Riplet can type') : t('Let Riplet type')} error={error}
+    action={<Button kind="main" onClick={allowed ? next : ask}>{allowed ? t('Continue') : !onPhone ? t('Allow') : access === 'denied' ? t('Choose Riplet') : t('Turn on Riplet')}</Button>}>
+    <div className="stage-access" aria-hidden="true">
+      <img src="/icon.svg" width={32} height={32} alt="" /><span>Riplet</span><span className="toggle" data-on={allowed}><span /></span>
     </div>
   </Stage>;
 }
@@ -110,6 +133,9 @@ export function Onboarding({ dictation, store, downloads, setup, start, onFinish
 }) {
   const [at, setAt] = useState(start);
   const [clear, setClear] = useState(start ? 0 : 1);
+  // The keys of the last step are drawn once ahead, after the first words have arrived.
+  const [warm, setWarm] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setWarm(true), 950); return () => clearTimeout(timer); }, []);
   const step = steps[at].id;
   const last = at === steps.length - 1;
   const go = (index: number) => { setClear(index ? 0 : 1); setAt(index); };
@@ -120,8 +146,9 @@ export function Onboarding({ dictation, store, downloads, setup, start, onFinish
       <img src={`/cards/${image}.jpg`} alt="" />
       {index > 0 && <img className="blurred" src={`/cards/${image}-blur.jpg`} alt="" style={{ opacity: index === at ? 1 - clear : 1 }} />}
     </div>)}
-    {at === 0 ? <section className="onboarding-welcome sharpen">
-      <h1>{t('Speak.')}<br />{t('Riplet writes.')}</h1>
+    {warm && !last && <div className="onboarding-warm" aria-hidden="true"><Keys settings={store.settings} /><Keys settings={store.settings} down /></div>}
+    {at === 0 ? <section className="onboarding-welcome">
+      <h1><Sharpen text={t('Speak.')} /><br /><Sharpen text={t('Riplet writes.')} /></h1>
       <div className="stage-action">
         <Button kind="main" onClick={next}>{t('Start')}</Button>
         <Button onClick={onFinish}>{t('Not now')}</Button>
@@ -130,6 +157,7 @@ export function Onboarding({ dictation, store, downloads, setup, start, onFinish
       <div className="onboarding-stage" key={step}>
         {step === 'download' && <DownloadStep setup={setup} downloads={downloads} onClear={setClear} next={next} />}
         {step === 'microphone' && <MicrophoneStep settings={store.settings} store={store} onClear={setClear} next={next} />}
+        {step === 'access' && <AccessStep onClear={setClear} next={next} />}
         {step === 'try' && <TryStep settings={store.settings} setup={setup} dictation={dictation} onClear={setClear} back={() => go(1)} onFinish={onFinish} />}
       </div>
       <footer className="onboarding-footer">

@@ -6,6 +6,7 @@ import { locale, t, translate } from './i18n';
 import { api, desktopAvailable, errorMessage, isCancelled, type Settings } from './ipc';
 import { NotesPanel } from './NotesPanel';
 import { phaseDetails } from './phase';
+import { commandKey, shortcutLabel } from './platform';
 import { Titlebar } from './Titlebar';
 import { Button, IconButton, loudness, Reveal } from './ui/base';
 import { Icon } from './ui/Icon';
@@ -60,6 +61,9 @@ function VoiceWave() {
   }, []);
   return <span ref={wave} className="pad-wave" aria-hidden="true">{Array.from({ length: BARS }, (_, index) => <i key={index} />)}</span>;
 }
+
+// Before Safari 26 a text field on a Mac does not grow with its text. Then a hidden copy makes the room.
+const growsByItself = CSS.supports('field-sizing', 'content');
 
 export function Scratchpad() {
   useTheme();
@@ -330,7 +334,7 @@ export function Scratchpad() {
   shortcuts.current = { create, find: () => setPanel(true), open: () => void open(null) };
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey) return;
+      if (!commandKey(event) || event.altKey) return;
       const key = event.key.toLowerCase();
       const run = event.shiftKey ? key === 'n' && shortcuts.current?.open : { n: shortcuts.current?.create, f: shortcuts.current?.find }[key];
       if (run) { event.preventDefault(); run(); }
@@ -392,7 +396,7 @@ export function Scratchpad() {
       <IconButton icon="plus" label={t('New note')} disabled={locked || empty} onClick={create} />
     </>}><IconButton icon={pinned ? 'pinned' : 'pin'} label={pinned ? t('Let go') : t('Keep on top')} aria-pressed={pinned} onClick={() => void pin()} /></Titlebar>
     <main className="pad-page">
-      <div className="pad-sheet">
+      <div className="pad-sheet" data-text={growsByItself ? undefined : content}>
         <textarea ref={notes} aria-label={t('Note')} aria-placeholder={t('Write or speak')} value={content} disabled={text === null} readOnly={!!rewrite} maxLength={limit}
           onChange={(event) => edit(event.target.value)} />
         {/* A text field cannot style single words, so the same text is drawn on top while new words arrive. */}
@@ -402,7 +406,7 @@ export function Scratchpad() {
           : <span className="pad-rewrite">{spoken}</span>}<i ref={caret} className={live ? 'pad-caret' : ''} />{content.slice(to)}{'\u200b'}</div>}
       </div>
     </main>
-    <div className="pad-hint" aria-hidden="true"><strong>{t('Write or speak')}</strong>{settings?.shortcut && <span><kbd>{settings.shortcut.replaceAll('+', ' + ')}</kbd> {t('to dictate')}</span>}</div>
+    <div className="pad-hint" aria-hidden="true"><strong>{t('Write or speak')}</strong>{settings?.shortcut && <span><kbd>{shortcutLabel(settings.shortcut).replaceAll('+', ' + ')}</kbd> {t('to dictate')}</span>}</div>
     <footer className="pad-foot">
       <Reveal open={!!note}><div className="pad-note">{note}</div></Reveal>
       <div className={`pad-dock ${controls || idle || rewrite ? '' : 'alone'}`}>

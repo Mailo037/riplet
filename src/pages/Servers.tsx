@@ -98,19 +98,19 @@ function Server({ kind, settings, save }: { kind: Kind; settings: Settings; save
   const host = serverHost(url);
   const ready = known && (models !== null || !!server.model);
   return <>
-    <Setting title={title} detail={provider === 'local' ? t('Runs on this PC.')
+    <Setting title={title} detail={provider === 'local' ? t('Runs on this device.')
       : !host ? t('Everything you say goes to this server.')
       : kind === 'speech' ? t('Your recordings go to {host}.', { host }) : t('Your text goes to {host}, also text you select for voice editing.', { host })}>
       <Select label={title} value={provider} disabled={busy} onChange={choose} options={[
-        { value: 'local', label: t('This PC') }, { value: 'openai', label: 'OpenAI' }, { value: 'groq', label: 'Groq' },
-        { value: 'own', label: t('Own server'), detail: t('Any server with the OpenAI format') },
+        { value: 'local', label: t('This device'), icon: 'monitor' }, { value: 'openai', label: 'OpenAI', icon: 'openai' }, { value: 'groq', label: 'Groq', icon: 'groq' },
+        { value: 'own', label: t('Own server'), icon: 'server', tooltip: t('Any server with the OpenAI format') },
       ]} />
     </Setting>
     {provider !== 'local' && <form className="server-form" onSubmit={(event) => void connect(event)}>
       {provider === 'own' && <label className="tile path"><span>{t('Address')}</span>
         <input className="field" value={address} disabled={busy} spellCheck={false} placeholder="http://192.168.1.20:8080" onChange={(event) => { setAddress(event.target.value); setModels(null); }} /></label>}
       <label className="tile path"><span>{t('API key')}</span>
-        <input className="field" type="password" autoComplete="off" value={secret} disabled={busy} placeholder={hasKey ? t('Saved in Windows') : provider === 'own' ? t('Only if your server needs one') : ''} onChange={(event) => setSecret(event.target.value)} /></label>
+        <input className="field" type="password" autoComplete="off" value={secret} disabled={busy} placeholder={hasKey ? t('Saved on this device') : provider === 'own' ? t('Only if your server needs one') : ''} onChange={(event) => setSecret(event.target.value)} /></label>
       {ready && (models?.length ? <div className="tile path"><span>{t('Model')}</span>
         <Select label={t('Model')} value={server.model} placeholder={t('Choose model')} disabled={busy} onChange={pick}
           options={[...new Set([...(server.model ? [server.model] : []), ...models])].map((name) => ({ value: name, label: modelLabel(name) }))} />
