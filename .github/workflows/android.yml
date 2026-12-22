@@ -1,8 +1,6 @@
 name: Android
 on:
   pull_request:
-  push:
-    branches: [claude/project-thread-yktdhe]
 
 permissions:
   contents: read
