@@ -189,6 +189,9 @@ impl SpeechEngine for NemoSpeech {
             "--language",
             &settings.language,
         ]);
+        if crate::platform::PHONE {
+            command.args(["--asr.backend.threads", "4"]);
+        }
         runtime.select_device(&mut command);
         execute(&mut command, cancelled)
     }
