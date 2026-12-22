@@ -71,11 +71,13 @@ jobs:
           pactl set-default-sink voice && pactl set-default-source voice.monitor
           tools=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)
           "$tools/sdkmanager" --install emulator platform-tools 'system-images;android-35;google_apis;x86_64' > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name phone --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
-          echo 'disk.dataPartition.size=8G' >> ~/.android/avd/phone.avd/config.ini
+          echo 'disk.dataPartition.size=8G' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           QEMU_AUDIO_DRV=pa nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 6144 -cores 4 -allow-host-audio > emulator.log 2>&1 &
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done'
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Use the app
         run: |
