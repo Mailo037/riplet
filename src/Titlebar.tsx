@@ -32,7 +32,7 @@ export function Titlebar({ title, children, leading, notes = false }: { title?: 
     else void control('toggleMaximize');
   }
   return <header className="titlebar" onMouseDown={drag}>
-    {/* macOS draws its own buttons on the left, see tauri.macos.conf.json. */}
+    {/* macOS draws its own buttons on the left, see adapt_window in src-tauri/src/platform/macos. */}
     {isMac ? <span className="traffic-lights" /> : !notes && <><img src="/icon.svg" width={20} height={20} alt="" draggable={false} /><span>{title}</span></>}{leading}<div className="titlebar-actions">{children}</div>
     {!isMac && <div className="window-buttons">
       {!notes && <button type="button" aria-label={t('Minimize')} onClick={() => void control('minimize')}><Icon name="minimize" size={16} /></button>}

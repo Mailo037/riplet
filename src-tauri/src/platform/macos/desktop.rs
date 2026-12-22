@@ -50,7 +50,7 @@ fn agent_file(program: &str) -> String {
 
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
     let failed =
-        |error: std::io::Error| format!("Could not change what opens at login: {error}");
+        |error: std::io::Error| format!("Could not change what opens at sign-in: {error}");
     let file = launch_agent()?;
     if !enabled {
         return match std::fs::remove_file(&file) {

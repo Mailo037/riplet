@@ -483,7 +483,7 @@ export function useMicrophone(microphone: string | null) {
     finally { setTesting(false); }
   }
   const names = microphone && !microphones.includes(microphone) ? [microphone, ...microphones] : microphones;
-  const options = [{ value: '', label: t('Windows default') }, ...names.map((name) => ({ value: name, label: name }))];
+  const options = [{ value: '', label: t('System default') }, ...names.map((name) => ({ value: name, label: name }))];
   return { options, testing, heard, result, error, test, reset };
 }
 

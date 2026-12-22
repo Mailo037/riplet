@@ -42,7 +42,7 @@ function DownloadStep({ setup, downloads, onClear, next }: StepProps & { setup: 
   // Before the first paint, or "Skip" flashes on a finished step.
   useLayoutEffect(() => { onClear(percent / 100); }, [onClear, percent]);
   return <Stage title={ready ? t('All set') : setup.stage === 'checking' || (running && setup.percent === null) ? t('One moment') : running ? `${percent}%` : t('One download')}
-    error={setup.canUseCpu ? t('That did not work. Is your internet on?') : /enough space/i.test(downloads.cause ?? '') ? t('Your PC is out of space.') : setup.error || downloads.error}
+    error={setup.canUseCpu ? t('That did not work. Is your internet on?') : /enough space/i.test(downloads.cause ?? '') ? t('There is not enough space left.') : setup.error || downloads.error}
     action={ready || running ? <Button kind="main" onClick={next}>{t('Continue')}</Button> : <>
       <Button kind="main" disabled={!setup.canStart} onClick={() => void setup.start()}>{setupAction(setup)}</Button>
       {setup.canUseCpu && <Button onClick={() => void setup.start(true)}>{t('Try without graphics card')}</Button>}

@@ -6,6 +6,7 @@ import { locale, t, translate } from './i18n';
 import { api, desktopAvailable, errorMessage, isCancelled, type Settings } from './ipc';
 import { NotesPanel } from './NotesPanel';
 import { phaseDetails } from './phase';
+import { commandKey, shortcutLabel } from './platform';
 import { Titlebar } from './Titlebar';
 import { Button, IconButton, loudness, Reveal } from './ui/base';
 import { Icon } from './ui/Icon';
@@ -330,7 +331,7 @@ export function Scratchpad() {
   shortcuts.current = { create, find: () => setPanel(true), open: () => void open(null) };
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey) return;
+      if (!commandKey(event) || event.altKey) return;
       const key = event.key.toLowerCase();
       const run = event.shiftKey ? key === 'n' && shortcuts.current?.open : { n: shortcuts.current?.create, f: shortcuts.current?.find }[key];
       if (run) { event.preventDefault(); run(); }
@@ -402,7 +403,7 @@ export function Scratchpad() {
           : <span className="pad-rewrite">{spoken}</span>}<i ref={caret} className={live ? 'pad-caret' : ''} />{content.slice(to)}{'\u200b'}</div>}
       </div>
     </main>
-    <div className="pad-hint" aria-hidden="true"><strong>{t('Write or speak')}</strong>{settings?.shortcut && <span><kbd>{settings.shortcut.replaceAll('+', ' + ')}</kbd> {t('to dictate')}</span>}</div>
+    <div className="pad-hint" aria-hidden="true"><strong>{t('Write or speak')}</strong>{settings?.shortcut && <span><kbd>{shortcutLabel(settings.shortcut).replaceAll('+', ' + ')}</kbd> {t('to dictate')}</span>}</div>
     <footer className="pad-foot">
       <Reveal open={!!note}><div className="pad-note">{note}</div></Reveal>
       <div className={`pad-dock ${controls || idle || rewrite ? '' : 'alone'}`}>

@@ -7,6 +7,7 @@ import { formatBytes } from '../format';
 import { useMicrophone, type useAppUpdate, type ModelDownloads, type SettingsStore, type Theme } from '../hooks';
 import { api, desktopAvailable, errorMessage, type ModelOption, type Settings } from '../ipc';
 import { languageLabel, languageOptions, languages } from '../languages';
+import { shortcutLabel } from '../platform';
 import { Button, Notice, Reveal, Segments, Select, Setting, Toggle } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
 import { Icon, type IconName } from '../ui/Icon';
@@ -23,7 +24,7 @@ const sections: { id: SettingsSection; label: Text; icon: IconName }[] = [
   { id: 'models', label: 'Models', icon: 'chip' },
   { id: 'look', label: 'General', icon: 'sun' },
 ];
-const shortcuts = ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((value) => ({ value, label: value }));
+const shortcuts = ['Ctrl+Win', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((value) => ({ value, label: shortcutLabel(value) }));
 const shortcutModes: { value: Settings['shortcut_mode']; label: Text }[] = [
   { value: 'toggle', label: 'Tap to toggle' },
   { value: 'hold', label: 'Hold to talk' },
@@ -125,16 +126,16 @@ function Writing({ settings, save, needsText, openModels, showStyles }: Settings
       <Setting title={t('Insert text')} detail={settings.paste_method === 'clipboard' && t('Requires an empty or plain-text clipboard. Riplet restores it after pasting.')}>
         <Select label={t('Insert text')} value={settings.paste_method} options={[{ value: 'direct', label: t('Type directly') }, { value: 'clipboard', label: t('Paste from clipboard') }]} onChange={(value) => void save('paste_method', value)} />
       </Setting>
-      <Setting title={t('Paste last dictation')}><kbd>Ctrl+Alt+Shift+V</kbd></Setting>
+      <Setting title={t('Paste last dictation')}><kbd>{shortcutLabel('Ctrl+Alt+Shift+V')}</kbd></Setting>
     </div>
     <section className="settings-group" aria-label={t('Voice shortcuts')}>
       <h2>{t('Voice shortcuts')}</h2>
       <Notice message={needsText && t('Translation and voice editing need a local text model.')} action={<Button onClick={openModels}>{t('Get model')}</Button>} />
       <div className="stack">
-        <Setting title={<>{t('Translate to')} <span className="badge">{t('Beta')}</span></>} detail={settings.translation !== 'off' && <><kbd>Ctrl+Alt+Shift+T</kbd> {t('Check names and numbers in the preview.')}</>}>
+        <Setting title={<>{t('Translate to')} <span className="badge">{t('Beta')}</span></>} detail={settings.translation !== 'off' && <><kbd>{shortcutLabel('Ctrl+Alt+Shift+T')}</kbd> {t('Check names and numbers in the preview.')}</>}>
           <Select label={t('Translate to')} value={settings.translation} options={[{ value: 'off', label: t('Off') }, { value: 'en', label: languageLabel('en-US') }, { value: 'de', label: languageLabel('de-DE') }]} onChange={(value) => void save('translation', value)} />
         </Setting>
-        <Setting title={<>{t('Voice editing')} <span className="badge">{t('Beta')}</span></>} detail={settings.voice_edit && <><kbd>Ctrl+Alt+Shift+E</kbd> {t('Approving the preview replaces the selected text.')}</>}>
+        <Setting title={<>{t('Voice editing')} <span className="badge">{t('Beta')}</span></>} detail={settings.voice_edit && <><kbd>{shortcutLabel('Ctrl+Alt+Shift+E')}</kbd> {t('Approving the preview replaces the selected text.')}</>}>
           <Toggle label={t('Voice editing')} on={settings.voice_edit} onChange={(on) => void save('voice_edit', on)} />
         </Setting>
       </div>
@@ -164,7 +165,7 @@ function Privacy({ settings, save, showCards, onHideCards }: SettingsProps & { s
   return <div className="settings-panel">
     <FeatureCard show={showCards} onHide={onHideCards} image="/cards/card-moss.jpg"
       title={t('Private by nature.')} description={settings.speech_server.on || settings.text_server.on
-        ? t('Your history stays on this PC. What you dictate goes to the server you chose.') : t('Your recordings and history stay on this PC.')} />
+        ? t('Your history stays on this device. What you dictate goes to the server you chose.') : t('Your recordings and history stay on this device.')} />
     <div className="stack">
       <Setting title={t('Keep dictations')} detail={t('When text expires, its audio is deleted too.')}>
         <Select label={t('Keep dictations')} value={String(settings.history_days)} options={retention()} onChange={(value) => void changeLimit('history_days', value)} />
@@ -326,9 +327,9 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
       <div className="stack">
         {activeSettings && <Setting title={t('App language')} detail={t('For menus, buttons and messages.')}>
           <Select label={t('App language')} value={activeSettings.app_language} onChange={(value) => void save('app_language', value)}
-            options={[{ value: 'system', label: t('Like Windows') }, ...appLanguages.map(({ code, name }) => ({ value: code, label: name }))]} />
+            options={[{ value: 'system', label: t('Like the system') }, ...appLanguages.map(({ code, name }) => ({ value: code, label: name }))]} />
         </Setting>}
-        <Setting title={t('Theme')}><Segments label={t('Theme')} value={theme} onChange={onTheme} options={[{ value: 'system', label: t('Like Windows') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} /></Setting>
+        <Setting title={t('Theme')}><Segments label={t('Theme')} value={theme} onChange={onTheme} options={[{ value: 'system', label: t('Like the system') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} /></Setting>
         <Setting title={t('Show feature cards')} detail={t('On Home and in Dictionary, Privacy and Models.')}>
           <Toggle label={t('Show feature cards')} on={showCards} onChange={onShowCards} />
         </Setting>
@@ -337,8 +338,8 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
         </Setting>
       </div>
       {activeSettings && <div className="stack">
-          <Setting title={t('Start with Windows')} detail={t('Open in the background at sign-in. Use the tray icon to quit.')}>
-            <Toggle label={t('Start with Windows')} on={activeSettings.autostart} onChange={(on) => void save('autostart', on)} />
+          <Setting title={t('Open at sign-in')} detail={t('Riplet waits in the background. Use its small icon near the clock to quit.')}>
+            <Toggle label={t('Open at sign-in')} on={activeSettings.autostart} onChange={(on) => void save('autostart', on)} />
           </Setting>
       </div>}
       <div className="stack">

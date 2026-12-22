@@ -7,7 +7,7 @@ import type { Setup } from '../Setup';
 import { useHistoryVersion, useTypingAllowed, type Dictation, type SettingsStore } from '../hooks';
 import { api, desktopAvailable, errorMessage, type HomeHistory } from '../ipc';
 import { phaseDetails } from '../phase';
-import { isMac } from '../platform';
+import { isMac, shortcutLabel } from '../platform';
 import { Button, Empty, Notice } from '../ui/base';
 import { FeatureCard } from '../ui/FeatureCard';
 import { Icon } from '../ui/Icon';
@@ -41,7 +41,7 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
     : store.ready && !store.settings?.fast_mode && !store.ready.text ? t('Add a text model or turn on Fast mode to dictate.')
     : null;
   const displayRecent = recent?.entries.length ? recent : !desktopAvailable ? demoHomeHistory : recent ?? { entries: [], counts: [] };
-  const shortcut = store.settings?.shortcut ?? 'Ctrl+Win';
+  const shortcut = shortcutLabel(store.settings?.shortcut ?? 'Ctrl+Win');
   const modelsReady = Boolean(store.engines && store.ready && !missing);
   const keys = <kbd aria-label={t('Global shortcut {shortcut}', { shortcut })}>{shortcut}</kbd>;
   const canType = useTypingAllowed(isMac && modelsReady) !== false;

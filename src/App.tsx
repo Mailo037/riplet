@@ -6,6 +6,7 @@ import { Onboarding } from './Onboarding';
 import { useSetup } from './Setup';
 import { api, desktopAvailable, errorMessage, isCancelled, type Review } from './ipc';
 import { phaseDetails } from './phase';
+import { commandKey } from './platform';
 import { DictionaryPage } from './pages/Dictionary';
 import { HistoryPage } from './pages/History';
 import { HomePage } from './pages/Home';
@@ -147,7 +148,7 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem(SIDEBAR_KEY, String(collapsed)); } catch { /* Storage may be unavailable. */ } }, [collapsed]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); setCollapsed((value) => !value); }
+      if (commandKey(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); setCollapsed((value) => !value); }
     };
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('keydown', key); };
@@ -176,7 +177,7 @@ export default function App() {
       <IconButton icon="sun" size={16} className="theme-button" label={t('Choose theme')} aria-haspopup="menu" onClick={(event) => {
       const box = event.currentTarget.getBoundingClientRect();
       openMenu([
-        { label: t('Like Windows'), icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
+        { label: t('Like the system'), icon: 'monitor', checked: theme === 'system', run: () => setTheme('system') },
         { label: t('Light'), icon: 'sun', checked: theme === 'light', run: () => setTheme('light') },
         { label: t('Dark'), icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
       ], box);

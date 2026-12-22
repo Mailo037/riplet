@@ -8,6 +8,7 @@ import { loadLanguage, useLanguage } from './i18n';
 import { api, desktopAvailable } from './ipc';
 import { Overlay } from './Overlay';
 import { Scratchpad } from './Scratchpad';
+import { isMac } from './platform';
 import { useStickyTooltips } from './stickyTooltips';
 import { LayersProvider } from './ui/layers';
 import './tokens.css';
@@ -25,6 +26,8 @@ else applyTheme();
 // that do not provide a native accelerator setting.
 const blockBrowserShortcuts = (event: KeyboardEvent) => {
   const key = event.key.toLowerCase();
+  // Cmd+W and Cmd+H belong to every window on a Mac.
+  if (isMac && event.metaKey && !event.shiftKey && (key === 'w' || key === 'h')) return;
   const modifier = event.ctrlKey || event.metaKey;
   const blocked = event.key === 'F12'
     || (modifier && (key === 'r' || key === 'f' || key === 'p' || key === 's' || key === 'o' || key === 'l' || key === 'u' || key === 'w' || key === 'h' || key === 'd'))

@@ -49,6 +49,10 @@
 .stage-try.worked p { opacity: 1; filter: none; }
 .stage-try.worked .keys { opacity: 0; filter: blur(16px); scale: .9; }
 .stage-try textarea { position: absolute; width: 1px; height: 1px; opacity: 0; resize: none; }
+/* The switch from System Settings. It turns on by itself. */
+.stage-access { display: flex; align-items: center; gap: var(--s3); width: min(320px, 100%); padding: var(--s3) var(--s4); border-radius: var(--radius); background: #ffffff2e; font-size: var(--read); font-weight: 600; }
+.stage-access .toggle { margin-left: auto; background: #ffffff40; }
+.stage-access .toggle[data-on='true'] { background: var(--accent); }
 .onboarding .key { min-width: 88px; height: 76px; font-size: var(--count); background: #ffffff2e; box-shadow: 0 4px 0 #ffffff1f; }
 .onboarding .keys { gap: var(--s3); }
 .onboarding .keys.down .key { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 48px color-mix(in srgb, var(--accent) 55%, transparent); transform: translateY(4px); }

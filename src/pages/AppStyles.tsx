@@ -2,9 +2,13 @@ import { useState, type FormEvent } from 'react';
 import type { SettingsStore } from '../hooks';
 import { t, type Text } from '../i18n';
 import type { Settings } from '../ipc';
+import { onWindows } from '../platform';
 import { Button, IconButton, Select } from '../ui/base';
 
 type StyleKind = Settings['app_styles'][string];
+
+// Programs on Windows end like this. Other systems only have the name.
+const ending = onWindows ? '.exe' : '';
 
 const styleOptions: { value: StyleKind; label: Text }[] = [
   { value: 'default', label: 'Default' },
@@ -29,8 +33,8 @@ export function AppStyles({ settings, save }: { settings: Settings; save: Settin
   async function add(event: FormEvent) {
     event.preventDefault();
     const entered = appName.trim().toLowerCase();
-    if (!entered || entered === '.exe' || /[\\/]/.test(entered)) return;
-    const cleaned = entered.endsWith('.exe') ? entered : entered + '.exe';
+    if (!entered || entered === ending || /[\\/]/.test(entered)) return;
+    const cleaned = entered.endsWith(ending) ? entered : entered + ending;
     await save('app_styles', { ...(settings.app_styles ?? {}), [cleaned]: style });
     setAppName('');
   }
@@ -52,13 +56,13 @@ export function AppStyles({ settings, save }: { settings: Settings; save: Settin
         <input
           className="field"
           aria-label={t('App name')}
-          placeholder={t('App executable (e.g. slack.exe)')}
+          placeholder={t('App name (e.g. Slack)')}
           maxLength={120}
           value={appName}
           onChange={(event) => setAppName(event.target.value)}
         />
         <Select label={t('Writing style')} value={style} options={options} onChange={setStyle} />
-        <Button type="submit" kind="main" icon="plus" disabled={!appName.trim() || appName.trim().toLowerCase() === '.exe' || /[\\/]/.test(appName)}>{t('Add')}</Button>
+        <Button type="submit" kind="main" icon="plus" disabled={!appName.trim() || appName.trim().toLowerCase() === ending || /[\\/]/.test(appName)}>{t('Add')}</Button>
       </form>
       {entries.length > 0 ? (
         <div className="stack">

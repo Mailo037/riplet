@@ -22,7 +22,7 @@ pub fn save(origin: &str, key: &str) -> Result<(), String> {
     credential.CredentialBlobSize = secret.len() as u32;
     credential.CredentialBlob = secret.as_mut_ptr();
     if unsafe { CredWriteW(&credential, 0) } == 0 {
-        return Err("Windows could not save the API key.".into());
+        return Err("The API key could not be saved.".into());
     }
     Ok(())
 }
@@ -53,7 +53,7 @@ pub fn forget(origin: &str) -> Result<(), String> {
             && GetLastError() != ERROR_NOT_FOUND
     };
     if failed {
-        return Err("Windows could not remove the API key.".into());
+        return Err("The API key could not be removed.".into());
     }
     Ok(())
 }

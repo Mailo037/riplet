@@ -62,7 +62,7 @@ fn press(key: u16, text: Option<&[u16]>, flags: CGEventFlags) -> Result<(), Stri
     let source = CGEventSource::new(CGEventSourceStateID::Private);
     for down in [true, false] {
         let event = CGEvent::new_keyboard_event(source.as_deref(), key, down)
-            .ok_or("macOS could not insert the text. Copy it from Riplet instead.")?;
+            .ok_or("The text could not be inserted. Copy it from Riplet instead.")?;
         if let Some(text) = text {
             // SAFETY: the pointer and the length describe the same slice.
             unsafe {

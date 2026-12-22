@@ -552,7 +552,7 @@ fn send_events(events: &[INPUT]) -> Result<(), String> {
     if sent == events.len() as u32 {
         Ok(())
     } else {
-        Err("Windows could not insert the text. Copy it from Riplet instead.".into())
+        Err("The text could not be inserted. Copy it from Riplet instead.".into())
     }
 }
 
@@ -640,7 +640,7 @@ fn restore_clipboard(
             Err(_) => break,
         }
     }
-    Err("Check the pasted text. Windows could not restore the clipboard.".into())
+    Err("Check the pasted text. The clipboard could not be restored.".into())
 }
 
 fn paste(target: isize, text: &str) -> Result<(), String> {

@@ -57,7 +57,7 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
     const changing = pair.some((model) => !selected(model) && settings?.[model.kind === 'speech' ? 'speech_model_path' : 'text_model_path']);
     if (changing && !await confirm({
       title: t('Switch to the recommended models?'),
-      text: t('Riplet will use {models} after checking both files. Your current files will stay on this PC.', { models: pair.map((model) => model.label).join(' + ') }),
+      text: t('Riplet will use {models} after checking both files. Your current files stay where they are.', { models: pair.map((model) => model.label).join(' + ') }),
       action: t('Switch models'),
     })) return;
     await downloads.install(cpuOnly, store.save);

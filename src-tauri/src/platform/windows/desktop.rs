@@ -31,7 +31,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "Could not update Windows startup settings: {}",
+            "Could not change what opens at sign-in: {}",
             std::io::Error::from_raw_os_error(status as i32)
         ))
     }

@@ -47,8 +47,8 @@ h2 { margin: var(--s5) 0 var(--s2); font-size: var(--small); font-weight: 600; c
 .field::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .toggle { width: 40px; height: 24px; flex: none; padding: 3px; border-radius: var(--radius); background: var(--ink-4); transition: background var(--calm) var(--ease); }
 .toggle span { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); transition: transform var(--calm) var(--ease); }
-.toggle[aria-checked='true'] { background: var(--accent); }
-.toggle[aria-checked='true'] span { transform: translateX(16px); }
+.toggle:is([aria-checked='true'], [data-on='true']) { background: var(--accent); }
+.toggle:is([aria-checked='true'], [data-on='true']) span { transform: translateX(16px); }
 .segments { display: flex; gap: var(--s1); padding: var(--s1); border-radius: var(--radius); background: var(--lift); }
 .segments button { height: 28px; padding: 0 var(--s3); border-radius: var(--radius-in); font-weight: 500; line-height: 1; white-space: nowrap; transition: background var(--calm) var(--ease), color var(--quick); }
 .segments [aria-pressed='true'] { background: var(--surface); }
@@ -83,6 +83,8 @@ h2 { margin: var(--s5) 0 var(--s2); font-size: var(--small); font-weight: 600; c
 /* Logo (20px at left 18px) shares exact 28px horizontal center axis with sidebar icons. */
 .titlebar { height: var(--bar); flex: none; display: flex; align-items: center; gap: var(--s2); padding-left: 18px; font-weight: 600; user-select: none; }
 .titlebar > img { display: block; flex: none; }
+/* Room for the buttons that macOS draws itself. */
+.traffic-lights { width: 60px; flex: none; }
 .titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--s1); }
 .titlebar-actions + .window-buttons { margin-left: var(--s1); }
 .titlebar-sidebar, .theme-button { width: 30px; height: 30px; border-radius: var(--radius-in); }

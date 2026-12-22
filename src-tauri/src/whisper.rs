@@ -141,7 +141,7 @@ fn self_test(directory: &Path, binary: &str, cancelled: &AtomicBool) -> Result<(
     match inference::execute(&mut command, cancelled) {
         // The help can go to the error stream, which leaves the output empty.
         Err(error) if error == inference::FAILED || error.starts_with("Could not start") => {
-            Err("The extra speech engine did not start on this PC.".into())
+            Err("The extra speech engine did not start on this device.".into())
         }
         Err(error) if error == "Cancelled" => Err(error),
         _ => Ok(()),
