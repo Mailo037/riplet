@@ -16,6 +16,9 @@ if (!/^\d+\.\d+\.\d+$/.test(version) || version !== config.version || version !=
 const updates = {
   'windows-x86_64': `Riplet_${version}_x64-setup.exe`,
   'darwin-aarch64': `Riplet_${version}_aarch64.app.tar.gz`,
+  'linux-x86_64': `Riplet_${version}_amd64.AppImage`,
+  // An installed package asks for its own kind first.
+  'linux-x86_64-deb': `Riplet_${version}_amd64.deb`,
 };
 
 const folder = process.argv[2];

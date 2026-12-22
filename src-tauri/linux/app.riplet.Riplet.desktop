@@ -1,0 +1,7 @@
+[Desktop Entry]
+# The entry in the menu is Riplet.desktop. Wayland permission dialogs look for this name.
+Type=Application
+Name=Riplet
+Exec=riplet
+Icon=riplet
+NoDisplay=true

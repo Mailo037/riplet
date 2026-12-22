@@ -337,4 +337,14 @@ mod tests {
         }
         assert!(fs::symlink_metadata(target.join("lib/libb.so")).is_err());
     }
+
+    #[test]
+    #[ignore = "downloads both engines into the data folder"]
+    fn the_real_engines_install_and_start() {
+        crate::platform::install_engines(false, &AtomicBool::new(false)).unwrap();
+        let status = crate::runtime::status(&crate::storage::Settings::default());
+        println!("{} / {}", status.speech.path, status.text.path);
+        assert!(status.speech.available && status.text.available);
+        assert!(status.speech.backend.is_some() && status.text.backend.is_some());
+    }
 }

@@ -154,6 +154,8 @@ export const api = {
   },
   minimizeWindow: () => getCurrentWindow().minimize(),
   closeWindow: () => getCurrentWindow().close(),
+  // Not every desktop offers every shortcut, and some offer none.
+  getShortcuts: () => invoke<{ choices: string[]; works: boolean }>('get_shortcuts'),
   // The language of the app, already decided if the setting follows Windows.
   getAppLanguage: () => invoke<string>('get_app_language'),
   pauseDictation: () => invoke<void>('pause_dictation'),

@@ -271,6 +271,25 @@ pub fn set_shortcut(
     Ok(())
 }
 
+/// What a system has to register to keep the keys away from other apps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(windows, allow(dead_code))]
+pub struct Wanted {
+    pub shortcut: String,
+    pub translate: bool,
+    pub edit: bool,
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+pub fn wanted() -> Option<Wanted> {
+    let keys = KEYS.get()?.lock().ok()?;
+    Some(Wanted {
+        shortcut: keys.shortcut.clone(),
+        translate: keys.translate,
+        edit: keys.edit,
+    })
+}
+
 /// Riplet reports what it wants here. Call it once, before the first key.
 pub fn listen(sender: Sender<Action>) -> Result<(), String> {
     EVENTS
