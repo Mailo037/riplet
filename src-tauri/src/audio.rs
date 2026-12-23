@@ -310,30 +310,35 @@ impl Capture {
         self.error.lock().ok().and_then(|error| error.clone())
     }
 
-    pub fn finish(self) -> Result<AudioFeed, String> {
+    /// Also returns whether the microphone was lost. What it heard until then is kept.
+    pub fn finish(self) -> Result<(AudioFeed, bool), String> {
         drop(self.stream);
-        if let Some(error) = self.error.lock().map_err(|e| e.to_string())?.take() {
-            return Err(format!("Microphone stopped: {error}"));
-        }
-        // Keep one buffer while the speech worker drains the last frames.
-        let feed = self.feed;
-        {
-            let buffer = feed.buffer.lock().map_err(|e| e.to_string())?;
-            let samples = &buffer.samples;
-            let required = feed.sample_rate as usize / 100;
-            if samples.len() < feed.sample_rate as usize / 3
-                || samples
-                    .iter()
-                    .filter(|s| s.unsigned_abs() > (0.012 * 32767.0) as u16)
-                    .take(required)
-                    .count()
-                    < required
-            {
-                return Err("No audio detected. Check whether your microphone is muted.".into());
-            }
-        }
-        Ok(feed)
+        let error = self.error.lock().map_err(|e| e.to_string())?.take();
+        heard(self.feed, error)
     }
+}
+
+fn heard(feed: AudioFeed, error: Option<String>) -> Result<(AudioFeed, bool), String> {
+    // Keep one buffer while the speech worker drains the last frames.
+    {
+        let buffer = feed.buffer.lock().map_err(|e| e.to_string())?;
+        let samples = &buffer.samples;
+        let required = feed.sample_rate as usize / 100;
+        if samples.len() < feed.sample_rate as usize / 3
+            || samples
+                .iter()
+                .filter(|s| s.unsigned_abs() > (0.012 * 32767.0) as u16)
+                .take(required)
+                .count()
+                < required
+        {
+            return Err(match error {
+                Some(error) => format!("Microphone stopped: {error}"),
+                None => "No audio detected. Check whether your microphone is muted.".into(),
+            });
+        }
+    }
+    Ok((feed, error.is_some()))
 }
 
 pub fn write_wav(path: &std::path::Path, samples: &[i16], sample_rate: u32) -> Result<(), String> {
@@ -391,6 +396,19 @@ mod tests {
                 .unwrap(),
             retained
         );
+    }
+
+    #[test]
+    fn a_lost_microphone_keeps_what_it_heard() {
+        let spoken = AudioFeed::for_test(vec![6000; 16_000], 16_000);
+        let (feed, lost) = heard(spoken.clone(), Some("unplugged".into())).unwrap();
+        assert!(lost);
+        assert_eq!(feed.into_samples().unwrap().len(), 16_000);
+        let spoken = AudioFeed::for_test(vec![6000; 16_000], 16_000);
+        assert!(!heard(spoken, None).unwrap().1);
+        let silent = || AudioFeed::for_test(vec![0; 16_000], 16_000);
+        assert!(heard(silent(), Some("unplugged".into())).is_err_and(|e| e.contains("unplugged")));
+        assert!(heard(silent(), None).is_err_and(|e| e.contains("muted")));
     }
 
     #[test]

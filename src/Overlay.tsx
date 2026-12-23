@@ -159,7 +159,8 @@ export function Overlay() {
   const starting = snapshot?.phase === 'starting';
 
   const problem = failed || error || (snapshot?.error && translateMessage(snapshot.error)) || null;
-  const canRetry = !!problem && (!snapshot?.mode || snapshot.mode === 'dictate');
+  // With only a hint the text has already arrived.
+  const canRetry = !!problem && (!!failed || !!error || snapshot?.phase !== 'completed') && (!snapshot?.mode || snapshot.mode === 'dictate');
   const finished = snapshot?.phase === 'completed' && !snapshot.review;
   // A result or a problem stays for a moment, then the pill goes back to rest.
   const lingering = !active && (!!failed || (snapshot !== hidden && (!!problem || finished)));

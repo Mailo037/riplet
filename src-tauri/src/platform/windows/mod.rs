@@ -456,6 +456,14 @@ fn unicode_event(unit: u16, up: bool) -> INPUT {
     }
 }
 
+fn key_event(key: u16, up: bool) -> INPUT {
+    let mut event = unicode_event(0, up);
+    event.Anonymous.ki.wVk = key;
+    event.Anonymous.ki.dwFlags = if up { KEYEVENTF_KEYUP } else { 0 };
+    event
+}
+
+/// Line breaks go out as Shift+Enter, because Enter alone sends the message in a chat.
 fn text_events(text: &str) -> Vec<INPUT> {
     let mut events = Vec::new();
     let mut units = text.encode_utf16().peekable();
@@ -471,14 +479,17 @@ fn text_events(text: &str) -> Vec<INPUT> {
             9 => Some(VK_TAB),
             _ => None,
         };
+        if key == Some(VK_RETURN) {
+            events.push(key_event(VK_SHIFT, false));
+        }
         for up in [false, true] {
-            let mut event = unicode_event(unit, up);
-            if let Some(key) = key {
-                event.Anonymous.ki.wVk = key;
-                event.Anonymous.ki.wScan = 0;
-                event.Anonymous.ki.dwFlags = if up { KEYEVENTF_KEYUP } else { 0 };
-            }
-            events.push(event);
+            events.push(match key {
+                Some(key) => key_event(key, up),
+                None => unicode_event(unit, up),
+            });
+        }
+        if key == Some(VK_RETURN) {
+            events.push(key_event(VK_SHIFT, true));
         }
     }
     events
@@ -569,9 +580,30 @@ pub fn insert(target: isize, text: &str, method: &str) -> Result<(), String> {
     insert_focused(target, text, method)
 }
 
+/// Many apps work through typed letters one by one, which makes a long text crawl in.
+const TYPED_LENGTH: usize = 40;
+
+/// Typed line breaks could also send a message.
+fn better_pasted(text: &str) -> bool {
+    text.contains(['\n', '\r']) || text.chars().nth(TYPED_LENGTH).is_some()
+}
+
+/// Some terminals use Ctrl+V for something else.
+fn takes_ctrl_v(target: isize) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let mut class = [0u16; 64];
+    let length =
+        unsafe { GetClassNameW(target as HWND, class.as_mut_ptr(), class.len() as i32) }.max(0);
+    let class = String::from_utf16_lossy(&class[..length as usize]);
+    !matches!(class.as_str(), "mintty" | "PuTTY" | "KiTTY")
+}
+
 fn insert_focused(target: isize, text: &str, method: &str) -> Result<(), String> {
-    if method == "clipboard" {
-        return paste(target, text);
+    if method != "direct" {
+        return paste(target, text, method == "clipboard_keep");
+    }
+    if better_pasted(text) && takes_ctrl_v(target) && can_borrow_clipboard(text) {
+        return paste(target, text, false);
     }
     let events = text_events(text);
     // Never retry automatically after partial injection.
@@ -613,6 +645,20 @@ fn previous_text(clipboard: &mut arboard::Clipboard) -> Result<(u32, Option<Stri
     }
 }
 
+/// Whether Riplet can paste this text and put everything back afterwards.
+fn can_borrow_clipboard(text: &str) -> bool {
+    !text.contains('\0')
+        && arboard::Clipboard::new()
+            .is_ok_and(|mut clipboard| previous_text(&mut clipboard).is_ok())
+}
+
+/// Older text fields only show a line break if it is written the Windows way.
+fn windows_lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n")
+}
+
 fn restore_clipboard(
     clipboard: &mut arboard::Clipboard,
     revision: u32,
@@ -643,19 +689,30 @@ fn restore_clipboard(
     Err("Check the pasted text. The clipboard could not be restored.".into())
 }
 
-fn paste(target: isize, text: &str) -> Result<(), String> {
+/// With `keep` the text stays in the clipboard. Otherwise the old content comes back.
+fn paste(target: isize, text: &str, keep: bool) -> Result<(), String> {
     use arboard::SetExtWindows;
+    let text = windows_lines(text);
     if text.contains('\0') {
         return Err("The text contains a character the clipboard cannot store.".into());
     }
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    let (before, previous) = previous_text(&mut clipboard)?;
+    let (before, previous) = if keep {
+        (clipboard_revision(), None)
+    } else {
+        previous_text(&mut clipboard)?
+    };
     let writer = clipboard.set();
     check_target(target)?;
     if clipboard_revision() != before {
         return Err("The clipboard changed. Copy the text instead.".into());
     }
-    let written = writer.exclude_from_monitoring().text(text);
+    let writer = if keep {
+        writer
+    } else {
+        writer.exclude_from_monitoring()
+    };
+    let written = writer.text(text.as_str());
     let revision = clipboard_revision();
     // The writer releases its lock before returning. Confirm that the
     // revision observed above still refers to our temporary content.
@@ -669,15 +726,19 @@ fn paste(target: isize, text: &str) -> Result<(), String> {
         thread::sleep(Duration::from_millis(25));
         current = clipboard.get_text();
     }
-    if clipboard_revision() != revision || current.as_deref().ok() != Some(text) {
+    if clipboard_revision() != revision || current.as_deref().ok() != Some(text.as_str()) {
         return Err("The clipboard changed or is busy. Copy the text instead.".into());
     }
     let result = written
         .map_err(|e| e.to_string())
         .and_then(|_| check_target(target))
         .and_then(|_| send_events(&key_chord(0x56)));
+    if keep {
+        return result;
+    }
     if result.is_ok() {
-        thread::sleep(Duration::from_millis(180));
+        // The app reads the clipboard when it gets to it. Too early, and it pastes the old content.
+        thread::sleep(Duration::from_millis(350));
     }
     restore_clipboard(&mut clipboard, revision, previous.as_deref())?;
     result
@@ -789,14 +850,36 @@ mod tests {
     #[test]
     fn text_insertion_encodes_unicode_and_line_breaks() {
         let events = text_events("ä\r\n\t😀");
-        assert_eq!(events.len(), 10);
+        assert_eq!(events.len(), 12);
         unsafe {
             assert_eq!(events[0].Anonymous.ki.wScan, 'ä' as u16);
-            assert_eq!(events[2].Anonymous.ki.wVk, VK_RETURN);
-            assert_eq!(events[4].Anonymous.ki.wVk, VK_TAB);
-            assert_eq!(events[6].Anonymous.ki.wScan, 0xD83D);
-            assert_eq!(events[8].Anonymous.ki.wScan, 0xDE00);
+            // Shift is down before Enter and up again after it.
+            for (event, key, flags) in [
+                (2, VK_SHIFT, 0),
+                (3, VK_RETURN, 0),
+                (4, VK_RETURN, KEYEVENTF_KEYUP),
+                (5, VK_SHIFT, KEYEVENTF_KEYUP),
+            ] {
+                assert_eq!(events[event].Anonymous.ki.wVk, key);
+                assert_eq!(events[event].Anonymous.ki.dwFlags, flags);
+            }
+            assert_eq!(events[6].Anonymous.ki.wVk, VK_TAB);
+            assert_eq!(events[8].Anonymous.ki.wScan, 0xD83D);
+            assert_eq!(events[10].Anonymous.ki.wScan, 0xDE00);
         }
+    }
+
+    #[test]
+    fn only_short_single_lines_are_typed() {
+        assert!(!better_pasted("Das passt so."));
+        assert!(!better_pasted(&"ä".repeat(TYPED_LENGTH)));
+        assert!(better_pasted(&"ä".repeat(TYPED_LENGTH + 1)));
+        assert!(better_pasted("a\nb"));
+    }
+
+    #[test]
+    fn pasted_lines_end_the_windows_way() {
+        assert_eq!(windows_lines("a\nb\r\nc\rd"), "a\r\nb\r\nc\r\nd");
     }
 
 }

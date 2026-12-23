@@ -79,7 +79,13 @@ fn task_prompt(
     match task {
         Task::Edit(original) => prompt::edit(original, raw),
         Task::Translate => prompt::translate(raw, &settings.translation),
-        _ => prompt::styled(raw, dictionary, style, &settings.language),
+        _ => prompt::styled(
+            raw,
+            dictionary,
+            style,
+            &settings.language,
+            model_config::writes_lists(settings),
+        ),
     }
 }
 
@@ -218,6 +224,16 @@ impl DictationManager {
         // Dropping an unused preload keeps its server warm or stops it.
         let preload = self.text.lock().map_err(|e| e.to_string())?.take();
         let refine = snippet.is_none() && !settings.fast_mode;
+        // Snippets and edited text are not spoken numbers, and Verbatim keeps the wording.
+        let digits = match &task {
+            Task::Edit(_) => None,
+            _ if snippet.is_some() || style == "verbatim" => None,
+            Task::Translate => Some(settings.translation.clone()),
+            _ => Some(settings.language.clone()),
+        };
+        // The text models get the dictionary too, but Fast mode has none and small ones forget it.
+        let counted = digits.is_some() && !matches!(task, Task::Translate);
+        let spelled = snippet.is_none() && !matches!(task, Task::Edit(_) | Task::Translate);
         if refine {
             self.transition(app, Phase::Refining)?;
         }
@@ -262,8 +278,33 @@ impl DictationManager {
         } else {
             Ok(snippet.unwrap_or_else(|| raw.clone()))
         };
+        let result = result.or_else(|error| {
+            // The words are worth more than their punctuation. History can clean them up later.
+            if !normal || error == "Cancelled" || self.cancelled.load(Ordering::Acquire) {
+                return Err(error);
+            }
+            eprintln!("Text cleanup: {error}");
+            self.snapshot.lock().map_err(|e| e.to_string())?.error =
+                Some(format!("Not cleaned up: {error}"));
+            Ok(raw.clone())
+        });
         let text = match result {
-            Ok(text) => text,
+            Ok(text) => {
+                let text = if spelled {
+                    spelling::apply(&text, &self.storage.list_dictionary()?)
+                } else {
+                    text
+                };
+                let text = match digits {
+                    Some(language) => numbers::as_digits(&text, &language),
+                    None => text,
+                };
+                if counted {
+                    lists::numbered(&text)
+                } else {
+                    text
+                }
+            }
             Err(e) => {
                 if let Some(id) = id {
                     self.storage.update_history(

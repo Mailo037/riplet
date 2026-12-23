@@ -69,8 +69,9 @@ fn check_target(target: isize) -> Result<(), String> {
 
 pub fn insert(target: isize, text: &str, method: &str) -> Result<(), String> {
     focus_target(target)?;
-    if method == "clipboard" || super::wayland() {
-        return paste(target, text);
+    // Typed line breaks could send a message, so a text with several lines is pasted.
+    if method != "direct" || super::wayland() || text.contains(['\n', '\r']) {
+        return paste(target, text, method == "clipboard_keep");
     }
     // Never retry automatically after partial typing.
     check_target(target)?;
@@ -101,10 +102,11 @@ fn read(clipboard: &mut Clipboard) -> Before {
     }
 }
 
-fn paste(target: isize, text: &str) -> Result<(), String> {
+/// With `keep` the text stays in the clipboard. Otherwise the old content comes back.
+fn paste(target: isize, text: &str, keep: bool) -> Result<(), String> {
     // A terminal pastes what is selected, every other app what is copied. So both get the text.
     with_clipboard(|clipboard| {
-        let before = read(clipboard);
+        let before = (!keep).then(|| read(clipboard));
         let selected = clipboard
             .get()
             .clipboard(LinuxClipboardKind::Primary)
@@ -128,13 +130,15 @@ fn paste(target: isize, text: &str) -> Result<(), String> {
         // The app reads the clipboard when it gets to it.
         sleep(Duration::from_millis(350));
         // A newer copy always belongs to the user.
-        if clipboard.get_text().is_ok_and(|now| now == text) {
-            let _ = match before {
-                Before::Nothing => clipboard.clear(),
-                Before::Text(old) => clipboard.set_text(old),
-                Before::Html(html, old) => clipboard.set_html(html, old),
-                Before::Image(image) => clipboard.set_image(image),
-            };
+        if let Some(before) = before {
+            if clipboard.get_text().is_ok_and(|now| now == text) {
+                let _ = match before {
+                    Before::Nothing => clipboard.clear(),
+                    Before::Text(old) => clipboard.set_text(old),
+                    Before::Html(html, old) => clipboard.set_html(html, old),
+                    Before::Image(image) => clipboard.set_image(image),
+                };
+            }
         }
         if let Some(old) = selected {
             let _ = clipboard

@@ -1,12 +1,16 @@
 [package]
 name = "riplet"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 build = "build.rs"
 
 [lib]
 name = "riplet_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# The Microsoft linker reports every library it creates.
+[lints.rust]
+linker_messages = "allow"
 
 [dependencies]
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }

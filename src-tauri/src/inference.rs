@@ -192,6 +192,7 @@ impl SpeechEngine for NemoSpeech {
         if crate::platform::PHONE {
             command.args(["--asr.backend.threads", "4"]);
         }
+        runtime.listen_ahead(&mut command, model);
         runtime.select_device(&mut command);
         execute(&mut command, cancelled)
     }
@@ -801,7 +802,7 @@ mod tests {
             ..Settings::default()
         };
         let stop = AtomicBool::new(false);
-        let request = crate::prompt::build_prompt("we ship on friday", &[], "auto");
+        let request = crate::prompt::build_prompt("we ship on friday", &[], "auto", false);
         let start = Instant::now();
         let cold = LlamaServer::start(&settings, &stop)
             .unwrap()
@@ -810,7 +811,7 @@ mod tests {
         let cold_time = start.elapsed();
 
         let preload =
-            TextPreload::spawn(settings.clone(), crate::prompt::build_prompt("hello", &[], "auto"));
+            TextPreload::spawn(settings.clone(), crate::prompt::build_prompt("hello", &[], "auto", false));
         while !preload.worker.as_ref().unwrap().is_finished() {
             thread::sleep(Duration::from_millis(20));
         }

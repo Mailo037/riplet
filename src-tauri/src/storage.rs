@@ -78,7 +78,7 @@ impl std::ops::DerefMut for Settings {
 impl Preferences {
     pub fn validate(&self) -> Result<(), String> {
         if !matches!(self.shortcut_mode.as_str(), "hold" | "toggle" | "hybrid")
-            || !matches!(self.paste_method.as_str(), "direct" | "clipboard")
+            || !matches!(self.paste_method.as_str(), "direct" | "clipboard" | "clipboard_keep")
             || !matches!(self.translation.as_str(), "off" | "en" | "de")
             || crate::dock::Dock::parse(&self.overlay_dock).is_none()
             || !crate::words::supported(&self.app_language)

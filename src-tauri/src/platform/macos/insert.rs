@@ -137,8 +137,9 @@ pub fn insert(target: isize, text: &str, method: &str) -> Result<(), String> {
 }
 
 fn insert_focused(target: isize, text: &str, method: &str) -> Result<(), String> {
-    if method == "clipboard" {
-        return paste(target, text);
+    // Typed line breaks could send a message, so a text with several lines is pasted.
+    if method != "direct" || text.contains(['\n', '\r']) {
+        return paste(target, text, method == "clipboard_keep");
     }
     // Never retry automatically after a part was typed.
     check_target(target)?;
@@ -157,18 +158,22 @@ fn insert_focused(target: isize, text: &str, method: &str) -> Result<(), String>
     Ok(())
 }
 
-fn paste(target: isize, text: &str) -> Result<(), String> {
+/// With `keep` the text stays in the clipboard. Otherwise the old content comes back.
+fn paste(target: isize, text: &str, keep: bool) -> Result<(), String> {
     let before = clipboard::revision();
-    let saved = clipboard::save();
+    let saved = (!keep).then(clipboard::save);
     check_target(target)?;
     if clipboard::revision() != before {
         return Err("The clipboard changed. Copy the text instead.".into());
     }
-    clipboard::write(text, true)?;
+    clipboard::write(text, !keep)?;
     let revision = clipboard::revision();
     // The letter goes along, so it also works on keyboards that have V elsewhere.
     let result = check_target(target)
         .and_then(|_| press(V, Some(&[u16::from(b'v')]), CGEventFlags::MaskCommand));
+    let Some(saved) = saved else {
+        return result;
+    };
     if result.is_ok() {
         thread::sleep(Duration::from_millis(250));
     }

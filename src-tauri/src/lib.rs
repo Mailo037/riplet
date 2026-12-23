@@ -6,7 +6,9 @@ mod downloader;
 mod engines;
 mod inference;
 mod languages;
+mod lists;
 mod model_config;
+mod numbers;
 mod phase;
 mod pieces;
 mod platform;
@@ -19,6 +21,7 @@ mod scratchpad;
 mod secrets;
 mod shell;
 mod spacing;
+mod spelling;
 mod storage;
 mod streaming;
 mod whisper;
@@ -290,7 +293,7 @@ impl DictationManager {
                     }
                     if state.mode == "dictate"
                         && !text.trim().is_empty()
-                        && saved.elapsed() >= Duration::from_secs(60)
+                        && saved.elapsed() >= Duration::from_secs(10)
                     {
                         if let Err(error) = partial_manager.storage.checkpoint(&language, &text) {
                             eprintln!("Could not save an unfinished dictation: {error}");
@@ -330,19 +333,9 @@ impl DictationManager {
                     break;
                 }
                 if let Some(error) = error {
-                    if let Ok(_controls) = manager.controls.lock() {
-                        if manager.generation.load(Ordering::Acquire) != generation {
-                            break;
-                        }
-                        if let Ok(mut capture) = manager.capture.lock() {
-                            capture.take();
-                        }
-                        manager.cancelled.store(true, Ordering::Release);
-                        if let Ok(mut speech) = manager.speech.lock() {
-                            speech.take();
-                        }
-                        manager.fail(&app, format!("Microphone disconnected or stopped: {error}"));
-                    }
+                    // Finish with everything that was heard until now.
+                    eprintln!("Microphone lost: {error}");
+                    let _ = manager.stop_if_generation(&app, generation);
                     break;
                 }
                 if reached_limit {
@@ -400,9 +393,13 @@ impl DictationManager {
             .map_err(|e| e.to_string())?
             .take()
             .ok_or("The local speech worker is unavailable.")?;
-        let feed = capture.finish()?;
+        let (feed, lost) = capture.finish()?;
         if self.cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
+        }
+        if lost {
+            self.snapshot.lock().map_err(|e| e.to_string())?.error =
+                Some("The microphone was disconnected. Everything before that is kept.".into());
         }
         // Commit immediately. The same PCM can be saved for playback or recovery.
         let result = speech.finish();
@@ -1580,10 +1577,13 @@ async fn reprocess_history(
         streaming::release_warm_server();
         let cancelled = AtomicBool::new(false);
         let mut model = TextEngine::acquire(&settings, &cancelled)?;
+        let lists = model_config::writes_lists(&settings);
         let result = model.refine_long(&record.raw_transcript, &cancelled, |chunk| {
-            prompt::build_prompt(chunk, &entries, &record.language)
+            prompt::build_prompt(chunk, &entries, &record.language, lists)
         })?;
         model.release(settings.warm_minutes);
+        let result = spelling::apply(&result, &entries);
+        let result = lists::numbered(&numbers::as_digits(&result, &record.language));
         manager.storage.update_history(id, &result, "refined")?;
         let _ = app.emit("history-changed", ());
         Ok(())
@@ -1919,7 +1919,7 @@ mod local_model_tests {
                 |preload| preload.take(&stop),
             )
             .unwrap()
-            .refine(&prompt::build_prompt(&raw, &[], &settings.language), &stop)
+            .refine(&prompt::build_prompt(&raw, &[], &settings.language, false), &stop)
             .unwrap();
         println!("Text {:?} {:?}", start.elapsed(), cleaned);
         println!("After stop overall {:?}", stopped.elapsed());

@@ -239,6 +239,17 @@ pub fn model_status(settings: &Settings) -> ModelStatus {
     }
 }
 
+/// Whether the text model can turn spoken lists into written ones. In tests Qwen3.5 0.8B and 2B
+/// got worse with these instructions, and 4B followed them. Servers usually run larger models.
+pub fn writes_lists(settings: &Settings) -> bool {
+    settings.text_server.on
+        || settings
+            .text_model_path
+            .as_deref()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .is_some_and(|file| file.len() >= 2_000_000_000)
+}
+
 /// Prefer the first installed larger local model for translation. The small
 /// 0.8B model is intentionally kept for quick cleanup and is weak at this task.
 pub fn preferred_translation_model(settings: &Settings) -> Option<String> {
@@ -282,6 +293,14 @@ impl Engine {
     pub fn select_device(&self, command: &mut std::process::Command) {
         if let Some(device) = &self.device {
             command.arg("--device").arg(device);
+        }
+    }
+    /// Lets Nemotron hear half a second more before it settles on a word. The engine's own
+    /// 0.16 seconds confuse similar words, and 1.12 seconds were slower but no better.
+    /// Own engines can be too old for this option, and own models may not support the value.
+    pub fn listen_ahead(&self, command: &mut std::process::Command, model: &str) {
+        if self.backend.is_some() && file_name(model).contains("nemotron") {
+            command.args(["--asr.streaming.rnnt_right_context", "6"]);
         }
     }
 }
@@ -462,6 +481,26 @@ mod tests {
         );
         settings.text_model_path = Some(larger.to_string_lossy().into_owned());
         assert_eq!(preferred_translation_model(&settings), None);
+    }
+
+    #[test]
+    fn only_nemotron_in_the_managed_engine_listens_further_ahead() {
+        let arguments = |backend: Option<&str>, model: &str| {
+            let engine = Engine {
+                path: "nemo-speech".into(),
+                device: None,
+                backend: backend.map(str::to_owned),
+            };
+            let mut command = engine.command();
+            engine.listen_ahead(&mut command, model);
+            command.get_args().count()
+        };
+        for model in CATALOG.iter().filter(|model| model.kind == "speech") {
+            let live = speech_engine(model.file) == SpeechKind::Live;
+            assert_eq!(arguments(Some("vulkan"), model.file), if live { 2 } else { 0 });
+            assert_eq!(arguments(None, model.file), 0);
+        }
+        assert_eq!(arguments(Some("vulkan"), "C:/nemotron/own.gguf"), 0);
     }
 
     #[test]

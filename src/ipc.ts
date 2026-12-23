@@ -78,7 +78,7 @@ export interface Settings {
   overlay_dock: Dock;
   overlay_over_fullscreen: boolean;
   shortcut_mode: 'toggle' | 'hold' | 'hybrid';
-  paste_method: 'direct' | 'clipboard';
+  paste_method: 'direct' | 'clipboard' | 'clipboard_keep';
   fast_mode: boolean;
   autostart: boolean;
   duck_audio: boolean;

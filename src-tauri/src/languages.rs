@@ -174,7 +174,7 @@ pub fn cleanup_rule(code: &str) -> String {
             language.name, language.punctuation
         ),
         None => format!(
-            "Write the final text in the language of the transcript and never translate it. Interpret spoken punctuation in that language, for example {ENGLISH} or {GERMAN}."
+            "Write the final text in the language of the transcript and never translate it. When the speaker switches languages, keep every word in the language it was spoken in. Interpret spoken punctuation in that language, for example {ENGLISH} or {GERMAN}."
         ),
     }
 }

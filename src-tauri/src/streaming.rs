@@ -581,6 +581,7 @@ fn acquire_server(
             if crate::platform::PHONE { "4" } else { "2" },
         ]);
     }
+    runtime.listen_ahead(&mut command, model);
     runtime.select_device(&mut command);
     drop(listener);
     let child = crate::platform::spawn(&mut command)

@@ -158,8 +158,8 @@ function Writing({ settings, save, needsText, openModels, showStyles }: Settings
       <Setting title={t('Fast mode')} detail={t('Skip text cleanup.')}>
         <Toggle label={t('Fast mode')} on={settings.fast_mode} onChange={(on) => void save('fast_mode', on)} />
       </Setting>
-      {!onPhone && <><Setting title={t('Insert text')} detail={settings.paste_method === 'clipboard' && t('Requires an empty or plain-text clipboard. Riplet restores it after pasting.')}>
-        <Select label={t('Insert text')} value={settings.paste_method} options={[{ value: 'direct', label: t('Type directly') }, { value: 'clipboard', label: t('Paste from clipboard') }]} onChange={(value) => void save('paste_method', value)} />
+      {!onPhone && <><Setting title={t('Insert text')} detail={settings.paste_method === 'clipboard' ? t('Requires an empty or plain-text clipboard. Riplet restores it after pasting.') : settings.paste_method === 'clipboard_keep' && t('Your text stays in the clipboard and replaces what was there.')}>
+        <Select label={t('Insert text')} value={settings.paste_method} options={[{ value: 'direct', label: t('Type directly') }, { value: 'clipboard', label: t('Paste from clipboard') }, { value: 'clipboard_keep', label: t('Paste and keep') }]} onChange={(value) => void save('paste_method', value)} />
       </Setting>
       <Setting title={t('Paste last dictation')}><kbd>{shortcutLabel('Ctrl+Alt+Shift+V')}</kbd></Setting></>}
     </div>

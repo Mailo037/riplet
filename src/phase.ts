@@ -12,7 +12,9 @@ const working: Record<string, Text> = {
 
 function phaseStep(snapshot: Snapshot | null): { mode: Mode; step: Text } {
   if (!snapshot) return { mode: 'waiting', step: 'Connecting' };
-  if (snapshot.phase === 'error' || snapshot.error) return { mode: 'error', step: 'That did not work' };
+  // A finished dictation can carry a hint, for example that the microphone was lost on the way.
+  const carriesOn = snapshot.phase in working || snapshot.phase === 'recording' || snapshot.phase === 'completed';
+  if (snapshot.phase === 'error' || (snapshot.error && !carriesOn)) return { mode: 'error', step: 'That did not work' };
   if (snapshot.phase === 'recording') return { mode: 'recording', step: snapshot.paused ? 'Paused' : 'Listening' };
   if (snapshot.phase === 'finalizing_asr' && (snapshot.mode === 'import' || snapshot.mode === 'retry')) {
     return { mode: 'processing', step: 'Transcribing audio' };

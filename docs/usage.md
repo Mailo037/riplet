@@ -59,18 +59,22 @@ Your words appear after you stop. Long recordings are sent in pieces while you s
 | --- | --- |
 | Paste last dictation | Place the cursor where the text belongs and press **Ctrl+Alt+Shift+V**. |
 | Fast mode | Dictate with just the speech model. You can clean up the text in History later with a text model. |
-| Insert text | Choose direct typing or a temporary clipboard paste. Clipboard paste requires empty or plain-text contents. Riplet tries to restore those contents unless you copied something else. |
+| Insert text | Choose direct typing or a temporary clipboard paste. Clipboard paste requires empty or plain-text contents. Riplet tries to restore those contents unless you copied something else. **Paste and keep** leaves your text there, so you can paste it again. |
 | App styles · Beta | Enter an executable name such as `outlook.exe`. Default, Formal and Chat use the text model even in Fast mode. Verbatim skips cleanup. |
 | Translation · Beta | Speak any supported language and choose English or German for the result. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |
 | Voice editing · Beta | Enable it, select up to 4,000 characters in a supported app and press **Ctrl+Alt+Shift+E**. Say how to change the selection and press the shortcut again. |
 
 **Voice editing can replace text in another app.** Compare both versions. Riplet checks the selected text again before replacing it. If the selection changed or the app does not expose it to other programs, use **Copy result** when available. Discarding a preview leaves the document unchanged.
 
-Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter sends a message, paste a multiline result manually or use clipboard paste.
+Riplet never presses Enter alone for a line break, because that would send the message in a chat. Even with direct typing it pastes a text with several lines and then restores the clipboard. On Windows, if the clipboard holds an image, files or formatted text, Riplet types the text with Shift+Enter instead and leaves the clipboard alone. Tabs are typed as Tab.
+
+**Lists** appear when you name three or more things or steps in a row. This needs Qwen3.5 4B or larger, or a server. Counting with "erstens, zweitens" or "firstly, secondly" makes a numbered list with every model, also in Fast mode.
+
+**Numbers** you say in German or English are written as digits, also in Fast mode: "fünfundzwanzig" becomes 25. Words that do not count anything, such as "one of them", stay words. The Verbatim style keeps every number as a word.
 
 ## Words, snippets and notes
 
-- **Dictionary → Words** pairs spoken phrases with preferred spellings.
+- **Dictionary → Words** pairs spoken phrases with preferred spellings, also in Fast mode.
 - **Dictionary → Snippets** stores exact text up to 10,000 characters. Say the trigger alone, for example “my signature”. Links and line breaks stay intact.
 - **Scratchpad** keeps your notes and saves them as you write. Open the list to switch or search (**Ctrl+F**), and press **+** or **Ctrl+N** for a new note. Move over a note in the list to pin it to the top, delete it or open it in a window of its own. **Ctrl+Shift+N** opens one more blank window. A note is open in one window at a time. A deleted note can be brought back for a few seconds. Dictated words appear at the cursor while you speak. Select text and choose **Improve** to correct and smooth it. With **Translate to** turned on in Settings, you can translate the selection too, and the small arrow next to it offers more languages. Check translations into a language you do not speak: small text models get some of them wrong. Both run on your PC and can be undone. Pin the window to keep it above others. In **Settings → Privacy**, enable **Learn from corrections** (Beta) for single-word suggestions inside Scratchpad. You decide whether to add each suggestion to the dictionary.
 
@@ -80,7 +84,7 @@ Direct typing sends line breaks as Enter and tabs as Tab. In apps where Enter se
 
 Use **Import audio** or drop one file onto the main window. Choose WAV, MP3, FLAC, M4A with AAC, or OGG with Vorbis. Files can be up to 250 MB and 30 minutes. Review the text, then copy, save or discard it. The source file stays in place.
 
-If the system blocks insertion, copy the result from History. If ordinary speech recognition fails, look for a recovery recording under **Not finished**. When cleanup fails, the raw transcript is available. During long ordinary recordings Riplet periodically saves unfinished words locally. After an interruption they can appear in History as raw text.
+If the system blocks insertion, copy the result from History. If ordinary speech recognition fails, look for a recovery recording under **Not finished**. When cleanup fails, Riplet inserts your words without it and says why. **Clean up again** in History does it later. If the microphone disconnects, Riplet finishes with everything it heard until then. During long ordinary recordings it saves unfinished words locally every few seconds. After an interruption they can appear in History as raw text.
 
 ## Storage and startup
 
