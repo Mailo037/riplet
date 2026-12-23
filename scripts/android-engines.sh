@@ -28,8 +28,7 @@ ANDROID=(-G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cma
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH)
 
 # Warnings in the code of other projects would only hide our own.
-export CFLAGS=-w CXXFLAGS=-w
-QUIET=(-Wno-dev -Wno-deprecated)
+QUIET=(-Wno-dev -Wno-deprecated -DCMAKE_C_FLAGS=-w -DCMAKE_CXX_FLAGS=-w)
 
 mkdir -p "$WORK"
 if [ ! -d "$SOURCE" ]; then

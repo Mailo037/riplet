@@ -68,6 +68,8 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_1_8
+        // The files that Tauri generates still use older Android functions.
+        freeCompilerArgs.add("-Xwarning-level=DEPRECATION:disabled")
     }
 }
 
