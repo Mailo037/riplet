@@ -16,8 +16,8 @@ if [ ! -x "$program" ]; then
   fi
   git -C "$work" fetch -q --depth 1 origin "$whisper"
   git -C "$work" checkout -q "$whisper"
-  cmake -S "$work" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_METAL_EMBED_LIBRARY=ON \
+  cmake -S "$work" -B "$work/build" -Wno-dev -Wno-deprecated -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_CCACHE=OFF -DGGML_METAL_EMBED_LIBRARY=ON \
     -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF
   cmake --build "$work/build" --parallel --target whisper-cli
   mkdir -p src-tauri/binaries

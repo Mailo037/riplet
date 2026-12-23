@@ -27,9 +27,15 @@ ANDROID=(-G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cma
   -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH)
 
+# Warnings in the code of other projects would only hide our own.
+export CFLAGS=-w CXXFLAGS=-w
+QUIET=(-Wno-dev -Wno-deprecated)
+
 mkdir -p "$WORK"
 if [ ! -d "$SOURCE" ]; then
-  git clone --quiet --depth 1 --branch "$VERSION" https://github.com/NVIDIA/NeMo-Speech.cpp "$SOURCE"
+  git init --quiet "$SOURCE"
+  git -C "$SOURCE" fetch --quiet --depth 1 https://github.com/NVIDIA/NeMo-Speech.cpp "refs/tags/$VERSION:refs/tags/$VERSION"
+  git -C "$SOURCE" checkout --quiet "$VERSION"
   git -C "$SOURCE" submodule update --quiet --init --depth 1 llama.cpp third_party/cpp-httplib
 fi
 if [ ! -d "$WORK/sentencepiece" ]; then
@@ -39,7 +45,7 @@ if [ ! -d "$WORK/sentencepiece" ]; then
 fi
 
 # The same settings as scripts/build_sentencepiece_static.sh of NeMo-Speech.cpp.
-cmake -S "$WORK/sentencepiece" -B "$WORK/$ABI/sentencepiece-build" "${ANDROID[@]}" \
+cmake -S "$WORK/sentencepiece" -B "$WORK/$ABI/sentencepiece-build" "${QUIET[@]}" "${ANDROID[@]}" \
   -DSPM_BUILD_TEST=OFF -DSPM_ENABLE_SHARED=OFF -DSPM_ENABLE_TCMALLOC=OFF
 cmake --build "$WORK/$ABI/sentencepiece-build" --target sentencepiece-static
 install -D -m 0644 "$WORK/$ABI/sentencepiece-build/src/libsentencepiece.a" "$DEPENDENCIES/lib/libsentencepiece.a"
@@ -47,10 +53,10 @@ install -D -m 0644 "$WORK/sentencepiece/src/sentencepiece_processor.h" "$DEPENDE
 
 # The program and its library both contain ggml. Each has to use its own copy, because Android stops
 # a program that cleans up the same lock twice.
-cmake -S "$SOURCE" -B "$WORK/$ABI/engine" "${ANDROID[@]}" "${CPU[@]}" \
+cmake -S "$SOURCE" -B "$WORK/$ABI/engine" "${QUIET[@]}" "${ANDROID[@]}" "${CPU[@]}" \
   -DNEMO_SPEECH_DEPENDENCY_PREFIX="$WORK/$ABI" -DBUILD_SHARED_LIBS=OFF -DNEMO_SPEECH_GGML_PATCHED=ON \
   -DNEMO_SPEECH_BUILD_TTS=OFF -DNEMO_SPEECH_BUILD_HTTP=ON -DNEMO_SPEECH_BUILD_MIC_CAPTURE=OFF \
-  -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+  -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_CCACHE=OFF \
   "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -llog -Wl,-Bsymbolic-non-weak"
 cmake --build "$WORK/$ABI/engine" --target nemo-speech
 
@@ -62,8 +68,8 @@ mkdir -p "$OUTPUT"
 LLAMA=b13550
 if [ "$ABI" != arm64-v8a ]; then
   [ -d "$WORK/llama.cpp" ] || git clone --quiet --depth 1 --branch "$LLAMA" https://github.com/ggml-org/llama.cpp "$WORK/llama.cpp"
-  cmake -S "$WORK/llama.cpp" -B "$WORK/$ABI/llama" "${ANDROID[@]}" "${CPU[@]}" -DBUILD_SHARED_LIBS=OFF \
-    -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+  cmake -S "$WORK/llama.cpp" -B "$WORK/$ABI/llama" "${QUIET[@]}" "${ANDROID[@]}" "${CPU[@]}" -DBUILD_SHARED_LIBS=OFF \
+    -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_CCACHE=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
   cmake --build "$WORK/$ABI/llama" --target llama-server
   "$STRIP" -o "$OUTPUT/libllama-server.so" "$WORK/$ABI/llama/bin/llama-server"
   exit

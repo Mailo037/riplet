@@ -16,6 +16,18 @@ allprojects {
     }
 }
 
+// Tauri and its plugins still use Java 8 and older Android functions.
+subprojects {
+    tasks.withType<JavaCompile>().configureEach {
+        options.compilerArgs.add("-Xlint:-options")
+    }
+    if (name != "app") {
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+            compilerOptions.suppressWarnings.set(true)
+        }
+    }
+}
+
 tasks.register("clean").configure {
     delete("build")
 }

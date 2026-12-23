@@ -55,7 +55,7 @@ jobs:
         run: |
           '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content "$env:RUNNER_TEMP/unsigned.json"
           npm run tauri -- build --ci --config "$env:RUNNER_TEMP/unsigned.json" -- --locked
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows
           path: src-tauri/target/release/bundle/nsis/Riplet_${{ needs.version.outputs.version }}_x64-setup.exe
@@ -79,7 +79,7 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build the app and the disk image
         run: scripts/package-macos.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos
           path: src-tauri/target/macos-release/*
@@ -112,7 +112,7 @@ jobs:
         run: |
           mkdir -p src-tauri/target/linux-release
           cp "src-tauri/target/release/bundle/deb/Riplet_${VERSION}_amd64.deb" "src-tauri/target/release/bundle/appimage/Riplet_${VERSION}_amd64.AppImage" src-tauri/target/linux-release/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux
           path: src-tauri/target/linux-release/*
@@ -135,7 +135,7 @@ jobs:
       - run: scripts/android-tools.sh
       # The publish job signs it. Only that one can read the key.
       - run: JAVA_HOME="$JAVA_HOME_21_X64" RIPLET_ANDROID_UNSIGNED=1 scripts/package-android.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-android
           path: src-tauri/target/android-release/Riplet_${{ needs.version.outputs.version }}_android.apk
@@ -160,7 +160,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           path: files
