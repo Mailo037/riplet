@@ -390,6 +390,9 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .done .pill-note { color: var(--ink); font-weight: 600; }
 .pill-time { margin-left: auto; color: var(--ink-3); font-size: var(--small); font-variant-numeric: tabular-nums; }
 .pill-time + .pill-dismiss { margin-left: 0; }
+/* This dictation becomes a prompt. The mark takes the place of the timer. */
+.pill-prompt { color: var(--ink); font-weight: 600; animation: note var(--calm) var(--ease); }
+.pill.compact.recording.prompt .pill-middle { right: 52px; }
 /* Upright at the left and right edge: the buttons form a column at the edge, the text opens beside it. */
 .upright .pill-text { transition: top var(--grow), height var(--grow), opacity var(--quick) ease-out; }
 .upright .pill-row, .pill.compact.upright .pill-row { top: 0; left: auto; flex-direction: column; padding: var(--s2) 0; }
@@ -399,6 +402,7 @@ kbd { display: inline-flex; align-items: center; padding: 2px var(--s2); border-
 .upright .pill-dismiss, .upright .pill-time { margin: auto 0 0; }
 .upright .pill-time + .pill-dismiss { margin: 0; }
 .pill.compact.upright.recording .pill-middle { inset: 64px 0 32px; }
+.pill.compact.upright.recording.prompt .pill-middle { inset: 64px 0 52px; }
 .upright .pill-wave { width: 24px; height: auto; flex-direction: column; }
 .upright .pill-wave i { width: 24px; height: 3px; clip-path: inset(0 10.5px round 1.5px); }
 .upright .pill-note { writing-mode: vertical-rl; }

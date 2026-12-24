@@ -14,6 +14,7 @@ pub const WARM_ALWAYS: u32 = 525_600;
 pub struct Preferences {
     pub overlay_preview: bool,
     pub compact_overlay: bool,
+    pub overlay_shortcut_only: bool,
     /// Edge or corner of the screen, see `dock.rs`.
     pub overlay_dock: String,
     pub shortcut_mode: String,
@@ -21,12 +22,18 @@ pub struct Preferences {
     pub fast_mode: bool,
     pub autostart: bool,
     pub duck_audio: bool,
+    /// A short sound when the microphone goes on or off, and for problems.
+    pub sounds: bool,
     pub keep_audio: bool,
     pub history_days: u32,
     pub audio_days: u32,
     pub warm_minutes: u32,
     pub translation: String,
     pub voice_edit: bool,
+    /// An extra key with the shortcut turns a dictation into a prompt for an AI.
+    pub ai_prompt: bool,
+    /// A text model only for these prompts. Without one, the text cleanup does them too.
+    pub prompt_model_path: Option<String>,
     pub learn_corrections: bool,
     pub app_styles: std::collections::BTreeMap<String, String>,
     /// The language of the interface: `system` or one of `words::CODES`.
@@ -41,12 +48,14 @@ impl Default for Preferences {
         Self {
             overlay_preview: true,
             compact_overlay: false,
+            overlay_shortcut_only: false,
             overlay_dock: "bottom".into(),
             shortcut_mode: "hybrid".into(),
             paste_method: "direct".into(),
             fast_mode: false,
             autostart: false,
             duck_audio: false,
+            sounds: true,
             keep_audio: true,
             history_days: 0,
             audio_days: 0,
@@ -54,6 +63,8 @@ impl Default for Preferences {
             warm_minutes: if crate::platform::PHONE { 2 } else { 0 },
             translation: "off".into(),
             voice_edit: false,
+            ai_prompt: false,
+            prompt_model_path: None,
             learn_corrections: false,
             app_styles: Default::default(),
             app_language: "system".into(),
@@ -76,6 +87,14 @@ impl std::ops::DerefMut for Settings {
 }
 
 impl Preferences {
+    pub fn bar_dock(&self) -> crate::dock::Dock {
+        if self.overlay_shortcut_only {
+            crate::dock::Dock::Bottom
+        } else {
+            crate::dock::Dock::parse(&self.overlay_dock).unwrap_or_default()
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if !matches!(self.shortcut_mode.as_str(), "hold" | "toggle" | "hybrid")
             || !matches!(self.paste_method.as_str(), "direct" | "clipboard" | "clipboard_keep")
@@ -895,7 +914,12 @@ mod tests {
         assert_eq!(s.preferences, Preferences::default());
         assert!(s.overlay_preview && !s.compact_overlay);
         assert_eq!(s.overlay_dock, "bottom");
+        assert!(!s.overlay_shortcut_only);
         s.overlay_dock = "left".into();
+        assert_eq!(s.bar_dock(), crate::dock::Dock::Left);
+        s.overlay_shortcut_only = true;
+        assert_eq!(s.bar_dock(), crate::dock::Dock::Bottom);
+        assert_eq!(s.overlay_dock, "left");
         s.overlay_preview = false;
         s.compact_overlay = true;
         assert_eq!(s.language, "de-DE");

@@ -124,7 +124,7 @@ function ElapsedTime({ paused }: { paused: boolean }) {
 // The pill above the taskbar. It rests as a few dots and grows with what you say.
 export function Overlay() {
   const { snapshot, error, busy, cancel, pause } = useDictation();
-  const { preview, compact, dock, setDock } = useOverlaySettings();
+  const { preview, compact, dock, setDock, shortcutOnly } = useOverlaySettings();
   const settings = useSettings(0);
   const translation = settings.settings?.translation ?? 'off';
   const translateTo = translation === 'de' ? t('Translate to German') : t('Translate to English');
@@ -164,10 +164,15 @@ export function Overlay() {
   const finished = snapshot?.phase === 'completed' && !snapshot.review;
   // A result or a problem stays for a moment, then the pill goes back to rest.
   const lingering = !active && (!!failed || (snapshot !== hidden && (!!problem || finished)));
+  function dismiss() {
+    setHidden(snapshot);
+    setFailed(null);
+    if (desktopAvailable) void api.dismissOverlay().catch(() => undefined);
+  }
   useEffect(() => {
     if (active) { setFailed(null); return; }
     if (!lingering) return;
-    const timer = window.setTimeout(() => { setHidden(snapshot); setFailed(null); }, problem ? 4000 : 900);
+    const timer = window.setTimeout(dismiss, problem ? 4000 : 900);
     return () => window.clearTimeout(timer);
   }, [active, lingering, snapshot, problem]);
 
@@ -175,6 +180,12 @@ export function Overlay() {
   // Scratchpad shows its own dictation. Only a problem of the pill itself still opens it.
   const quiet = !!snapshot?.in_scratchpad && !failed && !error;
   const open = (active || lingering) && !dragging && !quiet;
+  useEffect(() => {
+    if (shortcutOnly && !open) {
+      setMenuOpen(false);
+      setHover(false);
+    }
+  }, [shortcutOnly, open]);
   const failure = open && !active ? problem : null;
   const atSide = isSide(dock);
   // Problems need whole sentences, so they stay level everywhere.
@@ -332,12 +343,12 @@ export function Overlay() {
     cancelMenuClose();
     menuCloseTimer.current = window.setTimeout(() => setMenuOpen(false), 250);
   };
-  return <main className="overlay" data-dock={dock} style={{ ...STAGE, ...stageCorner(dock) }}
+  return <main className="overlay" data-dock={dock} style={{ ...STAGE, ...stageCorner(dock), visibility: shortcutOnly && !open ? 'hidden' : undefined }}
     onPointerDownCapture={(event) => {
       dragged.current = false;
       dismissed.current = menuOpen && !menuRef.current?.contains(event.target as Node);
       if (dismissed.current) { cancelMenuClose(); setMenuOpen(false); }
-      pressed.current = desktopAvailable && !menuOpen && !dragging && event.button === 0 && event.pointerType === 'mouse' ? { x: event.screenX, y: event.screenY } : null;
+      pressed.current = desktopAvailable && !shortcutOnly && !menuOpen && !dragging && event.button === 0 && event.pointerType === 'mouse' ? { x: event.screenX, y: event.screenY } : null;
     }}
     onPointerUpCapture={() => { pressed.current = null; }}
     onPointerMoveCapture={(event) => {
@@ -353,7 +364,7 @@ export function Overlay() {
       <button type="button" role="menuitemradio" aria-checked={compact} onClick={() => finishMenuAction(() => { void settings.save('compact_overlay', !compact); })}><span className="menu-icon"><Icon name="sidebar" size={16} /></span><span>{t('Compact bar')}</span><span className="menu-check">{compact && <Icon name="check" size={16} />}</span></button>
       <button type="button" role="menuitem" className="danger" onClick={() => finishMenuAction(() => { api.quit().catch((cause: unknown) => setFailed(errorMessage(cause))); })}><span className="menu-icon"><Icon name="close" size={16} /></span><span>{t('Quit Riplet')}</span></button>
     </div>
-    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''} ${upright ? 'upright' : ''} ${awake ? 'awake' : ''} ${dragging ? 'dragging' : ''} ${near && isSide(near) !== atSide ? 'turned' : ''} ${settling ? 'settling' : ''}`} style={size} aria-label={t('Dictation')}
+    <section className={`pill ${compact ? 'compact' : ''} ${open ? 'open' : ''} ${recording ? 'recording' : ''} ${snapshot?.prompt ? 'prompt' : ''} ${working ? 'working' : ''} ${starting ? 'starting' : ''} ${paused ? 'paused' : ''} ${done ? 'done' : ''} ${failure ? 'failed' : ''} ${upright ? 'upright' : ''} ${awake ? 'awake' : ''} ${dragging ? 'dragging' : ''} ${near && isSide(near) !== atSide ? 'turned' : ''} ${settling ? 'settling' : ''}`} style={size} aria-label={t('Dictation')}
       onPointerEnter={() => setHover(true)} onPointerMove={() => setHover(!dragging)} onPointerLeave={() => setHover(false)}>
       <div className="pill-rest" inert={open}>
         <button type="button" className="pill-rest-start" aria-label={snapshot?.review ? t('Review dictation') : recording ? t('Stop dictation') : t('Start dictation')} disabled={!desktopAvailable || busy || mode === 'waiting' || working} onClick={() => void toggle()}>
@@ -372,8 +383,8 @@ export function Overlay() {
           <VoiceWave upright={upright} bars={upright ? layout.upright.bars : layout.bars} live={recording && !paused && !quiet} />
           <span key={note} className="pill-note" aria-hidden="true">{note}</span>
         </span>
-        {recording && !compact && <ElapsedTime paused={paused} />}
-        {!done && <button type="button" className="pill-close pill-dismiss" aria-label={active ? t('Cancel') : t('Close')} disabled={(busy && active) || snapshot?.phase === 'inserting'} onClick={() => { if (active) void cancel(); else { setHidden(snapshot); setFailed(null); } }}><Icon name="close" size={14} /></button>}
+        {recording && snapshot?.prompt ? <span className="pill-time pill-prompt" aria-hidden="true">{t('AI')}</span> : recording && !compact && <ElapsedTime paused={paused} />}
+        {!done && <button type="button" className="pill-close pill-dismiss" aria-label={active ? t('Cancel') : t('Close')} disabled={(busy && active) || snapshot?.phase === 'inserting'} onClick={() => { if (active) void cancel(); else dismiss(); }}><Icon name="close" size={14} /></button>}
       </div>
       <span className="pill-status" role="status">{quiet ? '' : problem || (active || finished ? label : '')}</span>
     </section>

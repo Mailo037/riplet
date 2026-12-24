@@ -19,6 +19,8 @@ export interface Snapshot {
   paused?: boolean;
   review?: Review | null;
   mode?: string;
+  // The extra key was held, so this dictation becomes a prompt for an AI.
+  prompt?: boolean;
   // Why there are no words yet: the engine loads, or it reads everything at the end.
   words?: 'loading' | 'live' | 'after';
   // The Scratchpad window shows this dictation itself, so the small bar stays at rest.
@@ -75,6 +77,7 @@ export interface Settings {
   llama_binary: string;
   overlay_preview: boolean;
   compact_overlay: boolean;
+  overlay_shortcut_only: boolean;
   overlay_dock: Dock;
   overlay_over_fullscreen: boolean;
   shortcut_mode: 'toggle' | 'hold' | 'hybrid';
@@ -82,12 +85,16 @@ export interface Settings {
   fast_mode: boolean;
   autostart: boolean;
   duck_audio: boolean;
+  sounds: boolean;
   keep_audio: boolean;
   history_days: number;
   audio_days: number;
   warm_minutes: number;
   translation: 'off' | 'en' | 'de';
   voice_edit: boolean;
+  ai_prompt: boolean;
+  // A text model only for these prompts. Without one, the text cleanup does them too.
+  prompt_model_path: string | null;
   learn_corrections: boolean;
   app_styles: Record<string, 'formal' | 'chat' | 'verbatim' | 'default'>;
   speech_server: ServerConnection;
@@ -188,6 +195,7 @@ export const api = {
   toggleDictationHere: () => invoke<void>('toggle_dictation_here'),
   translateDictationHere: () => invoke<void>('translate_dictation_here'),
   setOverlayArea: (width: number, height: number) => invoke<void>('set_overlay_area', { width, height }),
+  dismissOverlay: () => invoke<void>('dismiss_overlay'),
   dragOverlay: () => invoke<Dock>('drag_overlay'),
   settleOverlay: () => invoke<void>('settle_overlay'),
   // macOS does not tell a web view in the background where the pointer is, so Rust does.
@@ -238,7 +246,8 @@ export const api = {
   getRuntimeStatus: () => invoke<RuntimeStatus>('get_runtime_status'),
   installRuntimes: (cpuOnly: boolean, pair: boolean) => invoke<[string, string] | null>('install_local_runtimes', { cpuOnly, pair }),
   listModels: () => invoke<ModelOption[]>('list_models'),
-  downloadModel: (kind: ModelKind, model?: string) => invoke<string>('download_model', { kind, model: model ?? null }),
+  // For prompts the model becomes the one for prompts, and the text cleanup keeps its own.
+  downloadModel: (kind: ModelKind, model?: string, forPrompts = false) => invoke<string>('download_model', { kind, model: model ?? null, forPrompts }),
   cancelModelDownload: () => invoke<void>('cancel_model_download'),
   onModelDownloadProgress: (callback: (progress: ModelDownloadProgress) => void): Promise<UnlistenFn> =>
     listen<ModelDownloadProgress>('model-download-progress', (event) => callback(event.payload)),

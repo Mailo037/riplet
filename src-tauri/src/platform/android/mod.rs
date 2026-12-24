@@ -146,7 +146,7 @@ pub fn pick_audio() -> Result<Option<PathBuf>, String> {
     Ok(host::call("pickAudio", &[]).map(Into::into))
 }
 
-pub fn set_shortcut(_: &str, _: &str, _: bool, _: bool) -> Result<(), String> {
+pub fn set_shortcut(_: &str, _: &str, _: bool, _: bool, _: bool) -> Result<(), String> {
     Ok(())
 }
 pub fn set_recording(_: bool) {}

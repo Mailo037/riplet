@@ -40,6 +40,15 @@ enum Press {
     Consumed,
 }
 
+/// The extra key that turns the running dictation into a prompt.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Extra {
+    #[default]
+    No,
+    Seen,
+    Sent,
+}
+
 #[derive(Default)]
 struct Keys {
     ctrl: bool,
@@ -56,6 +65,8 @@ struct Keys {
     mode: String,
     translate: bool,
     edit: bool,
+    prompt: bool,
+    extra: Extra,
 }
 
 static KEYS: OnceLock<Mutex<Keys>> = OnceLock::new();
@@ -119,6 +130,45 @@ fn begin_hold(keys: &mut Keys) -> Option<Action> {
     None
 }
 
+/// Shift joins the shortcut, or Alt where Shift already belongs to it.
+fn extra_key(shortcut: &str) -> Key {
+    if shortcut == "Ctrl+Shift+Space" {
+        Key::Alt
+    } else {
+        Key::Shift
+    }
+}
+
+/// Puts the wish for a prompt next to `action`. The extra key counts whenever it is held together
+/// with the shortcut: at the start, while speaking or for the stop.
+fn with_prompt(keys: &mut Keys, action: Option<Action>) -> [Option<Action>; 2] {
+    let held = match extra_key(&keys.shortcut) {
+        Key::Alt => keys.alt,
+        _ => keys.shift,
+    };
+    if keys.prompt && held && keys.pressed.is_some() && keys.extra == Extra::No {
+        keys.extra = Extra::Seen;
+    }
+    let begun = matches!(
+        action,
+        Some(Action::Start(_) | Action::Toggle(_) | Action::Stop)
+    ) || matches!(keys.pressed, Some(Press::Holding | Press::Consumed));
+    let prompt = (keys.extra == Extra::Seen && begun && !matches!(action, Some(Action::Cancel)))
+        .then_some(Action::Prompt);
+    if prompt.is_some() {
+        keys.extra = Extra::Sent;
+    }
+    if keys.pressed.is_none() {
+        keys.extra = Extra::No;
+    }
+    // A dictation has to run before it can become a prompt, and must not end before that.
+    if keys.recording {
+        [prompt, action]
+    } else {
+        [action, prompt]
+    }
+}
+
 fn advance(keys: &mut Keys, code: Key, down: bool) -> Option<Action> {
     let ctrl = code == Key::Ctrl;
     let win = code == Key::Win;
@@ -167,7 +217,8 @@ fn advance(keys: &mut Keys, code: Key, down: bool) -> Option<Action> {
     }
 
     let modifiers_only = keys.shortcut == "Ctrl+Win";
-    if modifiers_only && down && !ctrl && !win && (keys.ctrl || keys.win) {
+    let joins = keys.prompt && code == extra_key(&keys.shortcut);
+    if modifiers_only && down && !ctrl && !win && !joins && (keys.ctrl || keys.win) {
         keys.blocked = true;
         if matches!(keys.pressed.take(), Some(Press::Holding)) {
             return Some(Action::Cancel);
@@ -200,13 +251,13 @@ fn advance(keys: &mut Keys, code: Key, down: bool) -> Option<Action> {
     }
 
     let trigger = if modifiers_only {
-        (ctrl || win) && keys.ctrl && keys.win && !keys.alt && !keys.shift && !keys.blocked
+        (ctrl || win) && keys.ctrl && keys.win && !keys.alt && (!keys.shift || keys.prompt) && !keys.blocked
     } else {
         new_space
             && keys.ctrl
             && !keys.win
-            && ((keys.shortcut == "Ctrl+Alt+Space" && keys.alt && !keys.shift)
-                || (keys.shortcut == "Ctrl+Shift+Space" && keys.shift && !keys.alt))
+            && ((keys.shortcut == "Ctrl+Alt+Space" && keys.alt && (!keys.shift || keys.prompt))
+                || (keys.shortcut == "Ctrl+Shift+Space" && keys.shift && (!keys.alt || keys.prompt)))
     };
     if down && trigger && keys.pressed.is_none() {
         let target = foreground_window();
@@ -248,6 +299,7 @@ pub fn set_shortcut(
     mode: &str,
     translate: bool,
     edit: bool,
+    prompt: bool,
 ) -> Result<(), String> {
     if !matches!(shortcut, "Ctrl+Win" | "Ctrl+Alt+Space" | "Ctrl+Shift+Space") {
         return Err("Choose Ctrl+Win, Ctrl+Alt+Space, or Ctrl+Shift+Space.".into());
@@ -269,6 +321,7 @@ pub fn set_shortcut(
     }
     keys.translate = translate;
     keys.edit = edit;
+    keys.prompt = prompt;
     Ok(())
 }
 
@@ -279,6 +332,7 @@ pub struct Wanted {
     pub shortcut: String,
     pub translate: bool,
     pub edit: bool,
+    pub prompt: bool,
 }
 
 #[cfg_attr(windows, allow(dead_code))]
@@ -288,6 +342,7 @@ pub fn wanted() -> Option<Wanted> {
         shortcut: keys.shortcut.clone(),
         translate: keys.translate,
         edit: keys.edit,
+        prompt: keys.prompt,
     })
 }
 
@@ -332,8 +387,10 @@ pub fn handle(key: Key, down: bool, is_down: impl Fn(Key) -> bool) -> Reply {
     let Some(mut keys) = KEYS.get().and_then(|lock| lock.lock().ok()) else {
         return Reply::default();
     };
-    send(resync_stale_keys(&mut keys, is_down));
-    send(advance(&mut keys, key, down));
+    let stale = resync_stale_keys(&mut keys, is_down);
+    with_prompt(&mut keys, stale).into_iter().for_each(send);
+    let action = advance(&mut keys, key, down);
+    with_prompt(&mut keys, action).into_iter().for_each(send);
     let swallow = keys.consumed == Some(key);
     if swallow && !down {
         keys.consumed = None;
@@ -350,7 +407,8 @@ pub fn handle(key: Key, down: bool, is_down: impl Fn(Key) -> bool) -> Reply {
 /// The shortcut is held long enough to start.
 pub fn hold_elapsed() {
     if let Some(mut keys) = KEYS.get().and_then(|lock| lock.lock().ok()) {
-        send(begin_hold(&mut keys));
+        let action = begin_hold(&mut keys);
+        with_prompt(&mut keys, action).into_iter().for_each(send);
     }
 }
 
@@ -472,6 +530,77 @@ mod tests {
             advance(&mut keys, Key::Escape, true),
             Some(Action::Cancel)
         ));
+    }
+
+    /// Everything one key sends, in order.
+    fn press(keys: &mut Keys, key: Key, down: bool) -> Vec<Action> {
+        let action = advance(keys, key, down);
+        with_prompt(keys, action).into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn extra_key_makes_a_prompt_at_the_start_or_while_speaking() {
+        for (shortcut, held, last, extra) in [
+            ("Ctrl+Win", Key::Ctrl, Key::Win, Key::Shift),
+            ("Ctrl+Alt+Space", Key::Alt, Key::Space, Key::Shift),
+            ("Ctrl+Shift+Space", Key::Shift, Key::Space, Key::Alt),
+        ] {
+            for before in [true, false] {
+                let mut keys = Keys {
+                    shortcut: shortcut.into(),
+                    mode: "hybrid".into(),
+                    prompt: true,
+                    ..Keys::default()
+                };
+                press(&mut keys, Key::Ctrl, true);
+                press(&mut keys, held, true);
+                if before {
+                    assert!(press(&mut keys, extra, true).is_empty());
+                }
+                assert!(press(&mut keys, last, true).is_empty());
+                let start = begin_hold(&mut keys);
+                let sent = with_prompt(&mut keys, start);
+                assert!(matches!(sent[0], Some(Action::Start(_))));
+                assert_eq!(matches!(sent[1], Some(Action::Prompt)), before);
+                keys.recording = true;
+                let sent = press(&mut keys, extra, true);
+                assert_eq!(matches!(sent[..], [Action::Prompt]), !before);
+                // Held keys repeat, but one dictation is asked for a prompt only once.
+                assert!(press(&mut keys, extra, true).is_empty());
+                assert!(press(&mut keys, extra, false).is_empty());
+                assert!(matches!(press(&mut keys, last, false)[..], [Action::Stop]));
+                assert_eq!(keys.extra, Extra::No);
+            }
+        }
+    }
+
+    #[test]
+    fn extra_key_works_for_taps_and_needs_its_switch() {
+        let mut keys = Keys {
+            shortcut: "Ctrl+Win".into(),
+            mode: "toggle".into(),
+            prompt: true,
+            ..Keys::default()
+        };
+        for recording in [false, true] {
+            keys.recording = recording;
+            for key in [Key::Ctrl, Key::Shift, Key::Win] {
+                assert!(press(&mut keys, key, true).is_empty());
+            }
+            let sent = press(&mut keys, Key::Win, false);
+            assert!(if recording {
+                matches!(sent[..], [Action::Prompt, Action::Toggle(_)])
+            } else {
+                matches!(sent[..], [Action::Toggle(_), Action::Prompt])
+            });
+            press(&mut keys, Key::Shift, false);
+            press(&mut keys, Key::Ctrl, false);
+        }
+        keys.prompt = false;
+        for key in [Key::Ctrl, Key::Shift, Key::Win] {
+            press(&mut keys, key, true);
+        }
+        assert!(press(&mut keys, Key::Win, false).is_empty());
     }
 
     #[test]

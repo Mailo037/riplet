@@ -126,32 +126,67 @@ function Recording({ settings, save, downloads }: SettingsProps & { downloads: M
       <Setting title={t('Lower other audio while recording')}>
         <Toggle label={t('Lower other audio')} on={settings.duck_audio} onChange={(on) => void save('duck_audio', on)} />
       </Setting>
+      <Setting title={t('Play sounds')} detail={t('When recording starts or stops, and when something goes wrong.')}>
+        <Toggle label={t('Play sounds')} on={settings.sounds} onChange={(on) => void save('sounds', on)} />
+      </Setting>
     </div>
     {!onPhone && <section className="settings-group" aria-label={t('Dictation bar')}>
       <h2>{t('Dictation bar')}</h2>
       <div className="stack">
-        <Setting title={t('Bar position')} detail={t('You can also hold the bar and drag it to an edge or corner.')}>
+        <Setting title={t('Show the bar only with the shortcut')} detail={t('The bar appears at the bottom centre while you dictate.')}>
+          <Toggle label={t('Show the bar only with the shortcut')} on={settings.overlay_shortcut_only} onChange={(on) => void save('overlay_shortcut_only', on)} />
+        </Setting>
+        {!settings.overlay_shortcut_only && <Setting title={t('Bar position')} detail={t('You can also hold the bar and drag it to an edge or corner.')}>
           <Select label={t('Bar position')} value={settings.overlay_dock} onChange={(dock) => void save('overlay_dock', dock)} options={[
             { value: 'bottom', label: t('Bottom') }, { value: 'bottom-left', label: t('Bottom left') }, { value: 'bottom-right', label: t('Bottom right') },
             { value: 'left', label: t('Left') }, { value: 'right', label: t('Right') },
             { value: 'top', label: t('Top') }, { value: 'top-left', label: t('Top left') }, { value: 'top-right', label: t('Top right') },
           ]} />
-        </Setting>
+        </Setting>}
         <Setting title={t('Show text preview')} detail={t('Show what you say in the bar as you speak.')}>
           <Toggle label={t('Show text preview')} on={settings.overlay_preview} onChange={(on) => void save('overlay_preview', on)} />
         </Setting>
         <Setting title={t('Compact bar')} detail={t('Use less space and hide the timer.')}>
           <Toggle label={t('Compact bar')} on={settings.compact_overlay} onChange={(on) => void save('compact_overlay', on)} />
         </Setting>
-        <Setting title={t('Show the bar in full screen')}>
+        {!settings.overlay_shortcut_only && <Setting title={t('Show the bar in full screen')}>
           <Toggle label={t('Show the bar in full screen')} on={settings.overlay_over_fullscreen} onChange={(on) => void save('overlay_over_fullscreen', on)} />
-        </Setting>
+        </Setting>}
       </div>
     </section>}
   </div>;
 }
 
-function Writing({ settings, save, needsText, openModels, showStyles }: SettingsProps & { needsText: boolean; openModels: () => void; showStyles: boolean }) {
+// Prompts are harder than cleanup, so they can have a larger model of their own.
+function PromptModel({ settings, save, downloads, models }: SettingsProps & { downloads: ModelDownloads; models: ModelOption[] }) {
+  const path = settings.prompt_model_path;
+  const options = models.filter(({ kind }) => kind === 'text');
+  const current = options.find((model) => path && model.path === path);
+  const missing = !!current && !current.installed;
+  const choices = options.map((model) => {
+    const size = formatBytes(model.size);
+    return {
+      value: model.id, label: model.label, icon: modelIcon(model.id), tooltip: translate(model.detail),
+      action: (model.installed ? size : <><Icon name="download" size={14} /><span aria-label={t('Download {size}', { size })}>{size}</span></>) as ReactNode,
+      disabled: !model.installed && !downloads.listening,
+    };
+  });
+  return <>
+    <Setting title={t('Model for prompts')} detail={downloads.error ? <span role="alert">{downloads.error}</span> : missing ? <span role="alert">{t('File missing or invalid')}</span> : t('Works best with Qwen3.5 4B or larger.')}>
+      <Select label={t('Model for prompts')} disabled={downloads.active !== null} value={missing ? 'missing' : current?.id ?? ''} placeholder={t('Choose model')}
+        options={[{ value: '', label: t('Cleanup model') }, ...choices]}
+        onChange={(id) => {
+          const model = options.find((option) => option.id === id);
+          if (!model) void save('prompt_model_path', null);
+          else if (model.installed) void save('prompt_model_path', model.path);
+          else void downloads.download('text', model.id, true);
+        }} />
+    </Setting>
+    {downloads.active === 'text' && <Download downloads={downloads} model={models.find(({ id }) => id === downloads.activeModel)} />}
+  </>;
+}
+
+function Writing({ settings, save, downloads, models, needsText, openModels, showStyles }: SettingsProps & { downloads: ModelDownloads; models: ModelOption[]; needsText: boolean; openModels: () => void; showStyles: boolean }) {
   const rules = Object.keys(settings.app_styles).length;
   return <div className="settings-panel">
     <div className="stack">
@@ -165,7 +200,7 @@ function Writing({ settings, save, needsText, openModels, showStyles }: Settings
     </div>
     {!onPhone && <><section className="settings-group" aria-label={t('Voice shortcuts')}>
       <h2>{t('Voice shortcuts')}</h2>
-      <Notice message={needsText && t('Translation and voice editing need a local text model.')} action={<Button onClick={openModels}>{t('Get model')}</Button>} />
+      <Notice message={needsText && t('Everything here needs a local text model.')} action={<Button onClick={openModels}>{t('Get model')}</Button>} />
       <div className="stack">
         <Setting title={<>{t('Translate to')} <span className="badge">{t('Beta')}</span></>} detail={settings.translation !== 'off' && <><kbd>{shortcutLabel('Ctrl+Alt+Shift+T')}</kbd> {t('Check names and numbers in the preview.')}</>}>
           <Select label={t('Translate to')} value={settings.translation} options={[{ value: 'off', label: t('Off') }, { value: 'en', label: languageLabel('en-US') }, { value: 'de', label: languageLabel('de-DE') }]} onChange={(value) => void save('translation', value)} />
@@ -173,6 +208,10 @@ function Writing({ settings, save, needsText, openModels, showStyles }: Settings
         <Setting title={<>{t('Voice editing')} <span className="badge">{t('Beta')}</span></>} detail={settings.voice_edit && <><kbd>{shortcutLabel('Ctrl+Alt+Shift+E')}</kbd> {t('Approving the preview replaces the selected text.')}</>}>
           <Toggle label={t('Voice editing')} on={settings.voice_edit} onChange={(on) => void save('voice_edit', on)} />
         </Setting>
+        <Setting title={<>{t('AI prompts')} <span className="badge">{t('Beta')}</span></>} detail={settings.ai_prompt ? <><kbd>{shortcutLabel(settings.shortcut === 'Ctrl+Win' ? 'Ctrl+Win+Shift' : 'Ctrl+Alt+Shift+Space')}</kbd> {t('Turns what you say into a clear prompt for an AI.')}</> : t('Turns what you say into a clear prompt for an AI.')}>
+          <Toggle label={t('AI prompts')} on={settings.ai_prompt} onChange={(on) => void save('ai_prompt', on)} />
+        </Setting>
+        {settings.ai_prompt && <PromptModel settings={settings} save={save} downloads={downloads} models={models} />}
       </div>
     </section>
     <SettingsDetails title={<>{t('App styles')} <span className="badge">{t('Beta')}</span></>} initiallyOpen={showStyles} summary={rules ? t('{count} rules', { count: rules }) : undefined}>
@@ -388,7 +427,7 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
     if (!activeSettings) return null;
     switch (section) {
       case 'recording': return <Recording settings={activeSettings} save={save} downloads={downloads} />;
-      case 'writing': return <Writing showStyles={requestedSection === 'appStyles'} settings={activeSettings} save={save} needsText={store.ready?.text === false} openModels={() => onSection('models')} />;
+      case 'writing': return <Writing showStyles={requestedSection === 'appStyles'} settings={activeSettings} save={save} downloads={downloads} models={setup.models} needsText={store.ready?.text === false} openModels={() => onSection('models')} />;
       case 'privacy': return <Privacy settings={activeSettings} save={save} showCards={showCards} onHideCards={() => onShowCards(false)} />;
       case 'models': return <Models settings={activeSettings} store={store} downloads={downloads} save={save} setup={setup} showCards={showCards} />;
     }

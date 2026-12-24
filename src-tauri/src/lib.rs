@@ -20,6 +20,7 @@ mod runtime;
 mod scratchpad;
 mod secrets;
 mod shell;
+mod sounds;
 mod spacing;
 mod spelling;
 mod storage;
@@ -35,6 +36,7 @@ use inference::{LlamaServer, NemoSpeech, SpeechEngine, TextEngine};
 use phase::Phase;
 use serde::Serialize;
 use shell::Shell;
+use sounds::Sound;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -49,11 +51,17 @@ struct Snapshot {
     error: Option<String>,
     paused: bool,
     mode: String,
+    /// This dictation becomes a prompt for an AI.
+    prompt: bool,
     style: String,
     review: Option<workflow::Review>,
     words: streaming::Words,
     /// The Scratchpad window shows this dictation itself, so the pill stays at rest.
     in_scratchpad: bool,
+    /// A shortcut dictation (or a retry from the bar), until its result is dismissed.
+    #[serde(skip)]
+    #[cfg_attr(mobile, allow(dead_code))]
+    bar_session: bool,
     #[serde(skip)]
     task: workflow::Task,
 }
@@ -66,10 +74,12 @@ impl Default for Snapshot {
             error: None,
             paused: false,
             mode: "dictate".into(),
+            prompt: false,
             style: String::new(),
             review: None,
             words: Default::default(),
             in_scratchpad: false,
+            bar_session: false,
             task: workflow::Task::Dictate,
         }
     }
@@ -99,6 +109,7 @@ struct DictationManager {
     download_cancelled: Arc<AtomicBool>,
     download_in_progress: Mutex<bool>,
     overlay_over_fullscreen: AtomicBool,
+    overlay_shortcut_only: AtomicBool,
     /// Width and height of the pill as it is drawn now.
     overlay_area: Mutex<(f64, f64)>,
     overlay_dock: Mutex<Dock>,
@@ -142,8 +153,9 @@ impl DictationManager {
             download_cancelled: Arc::new(AtomicBool::new(false)),
             download_in_progress: Mutex::new(false),
             overlay_over_fullscreen: AtomicBool::new(settings.overlay_over_fullscreen),
+            overlay_shortcut_only: AtomicBool::new(settings.overlay_shortcut_only),
             overlay_area: Mutex::new((64.0, 24.0)),
-            overlay_dock: Mutex::new(Dock::parse(&settings.overlay_dock).unwrap_or_default()),
+            overlay_dock: Mutex::new(settings.bar_dock()),
             overlay_dragging: AtomicBool::new(false),
         })
     }
@@ -185,6 +197,11 @@ impl DictationManager {
         self.publish(app);
         Ok(())
     }
+    fn play(&self, sound: Sound) {
+        if self.storage.get_settings().is_ok_and(|s| s.sounds) {
+            sounds::play(sound);
+        }
+    }
     fn fail(&self, app: &impl Shell, message: String) {
         eprintln!("Riplet dictation: {message}");
         if let Ok(mut text) = self.text.lock() {
@@ -204,12 +221,14 @@ impl DictationManager {
             snapshot.paused = false;
         }
         self.publish(app);
+        self.play(Sound::Error);
     }
     fn start(
         self: &Arc<Self>,
         app: &impl Shell,
         target: isize,
         settings: Settings,
+        bar_session: bool,
     ) -> Result<(), String> {
         if self.worker_running.load(Ordering::Acquire) {
             return Err("The previous dictation is stopping. Try again shortly.".into());
@@ -231,11 +250,15 @@ impl DictationManager {
             state.paused = false;
             state.review = None;
             state.words = Default::default();
+            state.prompt = false;
             state.in_scratchpad = in_scratchpad;
+            state.bar_session = bar_session;
         }
         self.cancelled.store(false, Ordering::Release);
         *self.target.lock().map_err(|e| e.to_string())? = target;
-        app.show_bar();
+        if !self.overlay_shortcut_only.load(Ordering::Relaxed) {
+            app.show_bar();
+        }
         self.publish(app);
         *self.session_settings.lock().map_err(|e| e.to_string())? = Some(settings.clone());
         let capture =
@@ -252,6 +275,7 @@ impl DictationManager {
         let feed = capture.feed();
         *self.capture.lock().map_err(|e| e.to_string())? = Some(capture);
         self.transition(app, Phase::Recording)?;
+        self.play(Sound::Start);
         let preload = {
             let state = self.snapshot.lock().map_err(|e| e.to_string())?;
             workflow::preload_text(&settings, &state.task, &state.style)
@@ -397,6 +421,8 @@ impl DictationManager {
         if self.cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
+        // Only now, so the microphone does not hear it.
+        self.play(if lost { Sound::Error } else { Sound::Stop });
         if lost {
             self.snapshot.lock().map_err(|e| e.to_string())?.error =
                 Some("The microphone was disconnected. Everything before that is kept.".into());
@@ -462,7 +488,11 @@ impl DictationManager {
         state.task = workflow::Task::Dictate;
         state.raw_transcript.clear();
         drop(state);
-        self.capture.lock().map_err(|e| e.to_string())?.take();
+        let capture = self.capture.lock().map_err(|e| e.to_string())?.take();
+        if capture.is_some() {
+            drop(capture);
+            self.play(Sound::Stop);
+        }
         self.speech.lock().map_err(|e| e.to_string())?.take();
         self.text.lock().map_err(|e| e.to_string())?.take();
         self.publish(app);
@@ -480,6 +510,7 @@ async fn download_model(
     state: tauri::State<'_, Arc<DictationManager>>,
     kind: String,
     model: Option<String>,
+    for_prompts: Option<bool>,
 ) -> Result<String, String> {
     let manager = state.inner().clone();
     {
@@ -516,6 +547,9 @@ async fn download_model(
             let mut settings = worker.storage.get_settings()?;
             match kind.as_str() {
                 "speech" => settings.speech_model_path = Some(path.to_string_lossy().into_owned()),
+                "text" if for_prompts == Some(true) => {
+                    settings.prompt_model_path = Some(path.to_string_lossy().into_owned())
+                }
                 "text" => settings.text_model_path = Some(path.to_string_lossy().into_owned()),
                 _ => return Err("Unknown model kind.".into()),
             }
@@ -635,7 +669,7 @@ async fn toggle_dictation(
 ) -> Result<(), String> {
     // Frontend buttons focus Riplet, so they can only create a copyable preview.
     let manager = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || manager.toggle(&app, 0))
+    tauri::async_runtime::spawn_blocking(move || manager.handle(&app, platform::Action::Preview))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -875,6 +909,7 @@ fn save_settings(
             &s.shortcut_mode,
             s.translation != "off",
             s.voice_edit,
+            s.ai_prompt,
         )
     };
     shortcuts(&settings)?;
@@ -895,7 +930,10 @@ fn save_settings(
     state
         .overlay_over_fullscreen
         .store(settings.overlay_over_fullscreen, Ordering::Relaxed);
-    let dock = Dock::parse(&settings.overlay_dock).unwrap_or_default();
+    state
+        .overlay_shortcut_only
+        .store(settings.overlay_shortcut_only, Ordering::Relaxed);
+    let dock = settings.bar_dock();
     if dock != state.overlay_dock() {
         state.set_overlay_dock(dock)?;
         #[cfg(desktop)]
@@ -1208,6 +1246,9 @@ fn follow_pointer(app: &tauri::AppHandle, manager: &DictationManager) -> Result<
     }
     let _guard = manager.settings_lock.lock().map_err(|e| e.to_string())?;
     let mut settings = manager.storage.get_settings()?;
+    if settings.overlay_shortcut_only {
+        return Ok(Dock::Bottom);
+    }
     settings.overlay_dock = near.name().into();
     manager.storage.save_settings(settings)?;
     Ok(near)
@@ -1221,7 +1262,7 @@ fn settle_overlay(
     state: tauri::State<'_, Arc<DictationManager>>,
 ) -> Result<(), String> {
     state.overlay_dragging.store(false, Ordering::Release);
-    let dock = Dock::parse(&state.storage.get_settings()?.overlay_dock).unwrap_or_default();
+    let dock = state.storage.get_settings()?.bar_dock();
     state.set_overlay_dock(dock)?;
     if let Some(area) = platform::cursor_work_area() {
         place_overlay(&app, area, dock);
@@ -1231,14 +1272,43 @@ fn settle_overlay(
 }
 
 #[cfg(desktop)]
+impl Snapshot {
+    fn wants_bar(&self) -> bool {
+        self.bar_session
+            && !self.in_scratchpad
+            && self.review.is_none()
+            && !matches!(self.phase, Phase::Idle | Phase::Cancelled)
+    }
+
+    fn dismiss_bar(&mut self) {
+        // A late dismissal must never hide a new recording.
+        if matches!(self.phase, Phase::Completed | Phase::Error) {
+            self.bar_session = false;
+        }
+    }
+}
+
+/// The page owns the time for reading a result or error, including closing it early.
+#[cfg(desktop)]
+#[tauri::command]
+fn dismiss_overlay(state: tauri::State<'_, Arc<DictationManager>>) -> Result<(), String> {
+    state
+        .snapshot
+        .lock()
+        .map_err(|e| e.to_string())?
+        .dismiss_bar();
+    Ok(())
+}
+
+#[cfg(desktop)]
 fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
     let mut previous_area = None;
     let mut visible = None;
     loop {
-        let (phase, in_scratchpad) = manager
+        let (phase, in_scratchpad, mut wants_bar) = manager
             .snapshot
             .lock()
-            .map(|snapshot| (snapshot.phase, snapshot.in_scratchpad))
+            .map(|s| (s.phase, s.in_scratchpad, s.wants_bar()))
             .unwrap_or_default();
         let busy = !matches!(
             phase,
@@ -1250,6 +1320,7 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
             if !scratchpad::is_shown(&app, target) {
                 if let Ok(mut snapshot) = manager.snapshot.lock() {
                     snapshot.in_scratchpad = false;
+                    wants_bar = snapshot.wants_bar();
                 }
                 manager.publish(&app);
             }
@@ -1260,14 +1331,24 @@ fn watch_overlay(app: tauri::AppHandle, manager: Arc<DictationManager>) {
                 previous_area = Some(area);
             }
         }
-        let show = busy
-            || manager.overlay_over_fullscreen.load(Ordering::Relaxed)
-            || !platform::foreground_is_fullscreen(previous_area);
+        let shortcut_only = manager.overlay_shortcut_only.load(Ordering::Relaxed);
+        let show = if shortcut_only {
+            wants_bar
+        } else {
+            busy || manager.overlay_over_fullscreen.load(Ordering::Relaxed)
+                || !platform::foreground_is_fullscreen(previous_area)
+        };
         if visible != Some(show) {
             if let Some(window) = app.get_webview_window("overlay") {
                 if show {
                     platform::set_webview_suspended(&window, false);
                     let _ = window.show();
+                    // A suspended page may have missed the shortcut or an immediate error.
+                    if shortcut_only {
+                        if let Ok(snapshot) = manager.snapshot.lock().map(|s| s.clone()) {
+                            let _ = window.emit_to("overlay", "dictation-state", snapshot);
+                        }
+                    }
                 } else {
                     let _ = window.hide();
                     platform::set_webview_suspended(&window, true);
@@ -1692,6 +1773,7 @@ pub fn run() {
                 &settings.shortcut_mode,
                 settings.translation != "off",
                 settings.voice_edit,
+                settings.ai_prompt,
             )
             .map_err(std::io::Error::other)?;
             words::set_language(&settings.app_language);
@@ -1750,6 +1832,7 @@ pub fn run() {
                             {
                                 *snapshot = Snapshot {
                                     phase: Phase::Error,
+                                    bar_session: true,
                                     error: Some(e),
                                     ..Default::default()
                                 };
@@ -1773,6 +1856,8 @@ pub fn run() {
             cancel_dictation,
             #[cfg(desktop)]
             set_overlay_area,
+            #[cfg(desktop)]
+            dismiss_overlay,
             #[cfg(desktop)]
             drag_overlay,
             #[cfg(desktop)]
@@ -1861,6 +1946,40 @@ pub fn diagnostics() -> Result<serde_json::Value, String> {
     Ok(
         serde_json::json!({"microphones":audio::list_microphones()?, "models":model_config::model_status(&settings), "runtimes":runtime::status(&settings)}),
     )
+}
+
+#[cfg(all(test, desktop))]
+#[test]
+fn shortcut_bar_follows_the_session_until_dismissed() {
+    let mut s = Snapshot::default();
+    assert!(!s.wants_bar());
+    s.phase = Phase::Recording;
+    assert!(!s.wants_bar()); // Main window preview.
+    s.bar_session = true;
+    for phase in [
+        Phase::Starting,
+        Phase::Recording,
+        Phase::FinalizingAsr,
+        Phase::Refining,
+        Phase::Inserting,
+    ] {
+        s.phase = phase;
+        s.dismiss_bar();
+        assert!(s.wants_bar());
+    }
+    s.in_scratchpad = true;
+    assert!(!s.wants_bar());
+    s.in_scratchpad = false;
+    assert!(s.wants_bar());
+    s.phase = Phase::Cancelled;
+    assert!(!s.wants_bar());
+    for phase in [Phase::Completed, Phase::Error] {
+        s.phase = phase;
+        s.bar_session = true;
+        assert!(s.wants_bar());
+        s.dismiss_bar();
+        assert!(!s.wants_bar());
+    }
 }
 
 #[cfg(test)]

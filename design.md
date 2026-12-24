@@ -8,6 +8,7 @@
 - **Deleting**: red. In menus a faint line sits above it. Menu entries and buttons with words are always red, small bin icons turn red under the pointer.
 - **Type**: Figtree, 14 px. It is soft and round like the icons. It ships with the app.
 - **Motion**: 150 ms for small things, 240 ms for big ones, ease-out. Nothing pops, everything fades or slides. Icons never switch hard: the old one shrinks and blurs out while the new one grows and gets sharp, as in Glyph but without turning (built into `Icon`). Reduced motion is respected.
+- **Sound**: short, soft and low notes made in `sounds.rs`: one warm chord for the microphone, higher for on and lower for off, and two muffled taps for a problem. No high notes and no effects. Nothing else makes a sound, and one switch turns them all off.
 - **Signature**: the orange microphone button and the orange wave.
 - **Focus**: a slightly stronger fill, never a line around the element.
 - **Never**: outlines around anything, pill buttons, ALL CAPS, filler text, browser menus or browser drop-downs.
@@ -53,7 +54,7 @@ Insights is drawn, not photographed. Every day is a tree, and streak, time of da
   - **Wave**: the voice starts in the middle and runs outwards. While Riplet works, soft waves run out from the dot in the same way.
   - **Waiting**: if the engine needs longer than a moment, or the words come only at the end, the bar says so in upright, dimmed text. An empty bar looks broken.
   - **Place**: hold it and drag it to an edge or corner. It turns while you drag. At the top the buttons stay at the edge and the text opens below them. At the left and right edge it stands upright: buttons in a column at the edge, text beside it, step names turned. Problems stay level.
-  - **Words**: say the step in the middle ("Paused", "Cleaning up"). Steps have a few playful versions in `src/sayings.ts`, picked at random. Each one still names the step, and screen readers always hear the plain one. The transcript stays, but dimmed. After typing, only a small check and "Done" are left. A problem shows its text first, then retry and close on the right.
+  - **Words**: say the step in the middle ("Paused", "Cleaning up"). Steps have a few playful versions in `src/sayings.ts`, picked at random. Each one still names the step, and screen readers always hear the plain one. A dictation that becomes a prompt shows "AI" in place of the timer. The transcript stays, but dimmed. After typing, only a small check and "Done" are left. A problem shows its text first, then retry and close on the right.
 - The app icon has a soft fade. Feature photos fade behind text for contrast. Show at most one photo per page and hide it while editing the dictionary.
 
 ## Scratchpad

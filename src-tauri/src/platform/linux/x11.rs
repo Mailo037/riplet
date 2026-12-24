@@ -247,6 +247,11 @@ fn grab(
             ModMask::CONTROL | ModMask::SHIFT,
             wanted.shortcut == "Ctrl+Shift+Space",
         ),
+        (
+            Key::Space,
+            all,
+            wanted.prompt && wanted.shortcut.ends_with("Space"),
+        ),
         (Key::V, all, true),
         (Key::T, all, wanted.translate),
         (Key::E, all, wanted.edit),

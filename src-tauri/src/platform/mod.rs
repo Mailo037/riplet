@@ -79,6 +79,8 @@ pub fn bundled_engine(_kind: &str) -> Option<crate::model_config::Engine> {
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(mobile, allow(dead_code))]
 pub enum Action {
+    /// The main window's microphone starts a copyable preview.
+    Preview,
     Toggle(isize),
     Start(isize),
     Stop,
@@ -86,4 +88,6 @@ pub enum Action {
     PasteLast(isize),
     Translate(isize),
     Edit(isize),
+    /// The running dictation becomes a prompt for an AI.
+    Prompt,
 }

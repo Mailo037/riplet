@@ -13,6 +13,7 @@ export const demoSettings: Settings = {
   llama_binary: 'llama-server',
   overlay_preview: true,
   compact_overlay: false,
+  overlay_shortcut_only: false,
   overlay_dock: 'bottom',
   overlay_over_fullscreen: false,
   shortcut_mode: 'hybrid',
@@ -20,12 +21,15 @@ export const demoSettings: Settings = {
   fast_mode: false,
   autostart: false,
   duck_audio: true,
+  sounds: true,
   keep_audio: true,
   history_days: 30,
   audio_days: 7,
   warm_minutes: 5,
   translation: 'off',
   voice_edit: true,
+  ai_prompt: true,
+  prompt_model_path: null,
   learn_corrections: true,
   app_styles: {
     'outlook.exe': 'formal',
@@ -44,6 +48,7 @@ export const demoModels: ModelOption[] = [
   { id: 'whisper-small', kind: 'speech', label: 'Whisper small', detail: 'All languages, small file, text after you stop', size: 264_464_607, path: '', recommended: false, installed: false, active: false },
   { id: 'whisper-large-v3-turbo', kind: 'speech', label: 'Whisper large v3 turbo', detail: 'All languages, slow, text after you stop', size: 574_041_195, path: '', recommended: false, installed: false, active: false },
   { id: 'qwen3.5-0.8b', kind: 'text', label: 'Qwen3.5 0.8B', detail: 'Quick dictation cleanup', size: 532_517_120, path: '', recommended: true, installed: false, active: false },
+  { id: 'qwen3.5-4b', kind: 'text', label: 'Qwen3.5 4B', detail: 'More detailed edits', size: 2_740_937_888, path: '', recommended: false, installed: false, active: false },
 ];
 
 export const demoEntries: HistoryEntry[] = [

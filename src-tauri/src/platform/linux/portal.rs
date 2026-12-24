@@ -64,6 +64,7 @@ fn combination(id: &str, shortcut: &str) -> Vec<Key> {
     match (id, shortcut) {
         ("dictate", "Ctrl+Shift+Space") => vec![Key::Ctrl, Key::Shift, Key::Space],
         ("dictate", _) => vec![Key::Ctrl, Key::Alt, Key::Space],
+        ("prompt", _) => vec![Key::Ctrl, Key::Alt, Key::Shift, Key::Space],
         ("paste", _) => vec![Key::Ctrl, Key::Alt, Key::Shift, Key::V],
         ("translate", _) => vec![Key::Ctrl, Key::Alt, Key::Shift, Key::T],
         ("edit", _) => vec![Key::Ctrl, Key::Alt, Key::Shift, Key::E],
@@ -84,6 +85,12 @@ async fn serve(portal: &GlobalShortcuts, wanted: &keys::Wanted) -> ashpd::Result
         NewShortcut::new("paste", "Paste the last dictation")
             .preferred_trigger("CTRL+ALT+SHIFT+v"),
     ];
+    if wanted.prompt {
+        list.push(
+            NewShortcut::new("prompt", "Dictate an AI prompt")
+                .preferred_trigger("CTRL+ALT+SHIFT+space"),
+        );
+    }
     if wanted.translate {
         list.push(NewShortcut::new("translate", "Translate").preferred_trigger("CTRL+ALT+SHIFT+t"));
     }

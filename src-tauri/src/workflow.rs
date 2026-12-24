@@ -129,6 +129,7 @@ impl DictationManager {
         app: &impl Shell,
         target: isize,
         task: Task,
+        bar_session: bool,
     ) -> Result<(), String> {
         if self.worker_running.load(Ordering::Acquire) {
             return Err("The previous dictation is stopping. Try again shortly.".into());
@@ -139,7 +140,7 @@ impl DictationManager {
             platform::insertion_target(target)
         };
         let settings = self.configure(app, target, task)?;
-        self.start(app, target, settings)
+        self.start(app, target, settings, bar_session)
     }
 
     pub(super) fn configure(
@@ -189,29 +190,33 @@ impl DictationManager {
         &self,
         app: &impl Shell,
         raw: String,
-        settings: Settings,
+        mut settings: Settings,
         audio: Option<(Vec<i16>, u32)>,
     ) -> Result<(), String> {
         if raw.trim().is_empty() {
             return Err("No speech was recognized. Try again.".into());
         }
-        let (task, style) = {
+        let (task, style, as_prompt) = {
             let mut s = self.snapshot.lock().map_err(|e| e.to_string())?;
             if self.cancelled.load(Ordering::Acquire) {
                 return Err("Cancelled".into());
             }
             s.raw_transcript = raw.clone();
-            (std::mem::take(&mut s.task), s.style.clone())
+            (std::mem::take(&mut s.task), s.style.clone(), s.prompt)
         };
-        let target = *self.target.lock().map_err(|e| e.to_string())?;
         let normal = matches!(task, Task::Dictate);
+        let as_prompt = as_prompt && normal;
+        // The extra key asks for more than Fast mode or the style of the app.
+        let style = if as_prompt { String::new() } else { style };
+        settings.fast_mode &= !as_prompt;
+        let target = *self.target.lock().map_err(|e| e.to_string())?;
         // Keep a recoverable draft before formatting. Reviews stay in memory until accepted.
         let id = if normal {
             Some(self.storage.commit_draft(&settings.language, &raw, "raw")?)
         } else {
             None
         };
-        let snippet = if normal && raw.len() < 1024 {
+        let snippet = if normal && !as_prompt && raw.len() < 1024 {
             let key = trigger(&raw);
             self.storage
                 .list_snippets()?
@@ -232,7 +237,7 @@ impl DictationManager {
             _ => Some(settings.language.clone()),
         };
         // The text models get the dictionary too, but Fast mode has none and small ones forget it.
-        let counted = digits.is_some() && !matches!(task, Task::Translate);
+        let counted = digits.is_some() && !as_prompt && !matches!(task, Task::Translate);
         let spelled = snippet.is_none() && !matches!(task, Task::Edit(_) | Task::Translate);
         if refine {
             self.transition(app, Phase::Refining)?;
@@ -249,7 +254,21 @@ impl DictationManager {
         }
         let result = if refine {
             let dict = self.storage.list_dictionary()?;
-            let model_settings = text_settings(&settings, &task);
+            let model_settings = if as_prompt {
+                model_config::for_prompts(&settings)
+            } else {
+                text_settings(&settings, &task)
+            };
+            let preload = match preload {
+                // Loaded before the extra key asked for another model. Both may not fit, so stop it first.
+                Some(other)
+                    if as_prompt && model_settings.text_model_path != settings.text_model_path =>
+                {
+                    drop(other.take(&self.cancelled));
+                    None
+                }
+                preload => preload,
+            };
             let server = match preload {
                 Some(preload) => preload.take(&self.cancelled).or_else(|error| {
                     // Loading next to the speech model can fail on a full GPU. Try once more alone.
@@ -268,6 +287,12 @@ impl DictationManager {
                         &task_prompt(&task, &raw, &dict, &style, &settings),
                         &self.cancelled,
                     ),
+                    _ if as_prompt => {
+                        let structure = model_config::writes_lists(&model_settings);
+                        model.refine_long(&raw, &self.cancelled, |chunk| {
+                            prompt::for_ai(chunk, &dict, &settings.language, structure)
+                        })
+                    }
                     _ => model.refine_long(&raw, &self.cancelled, |chunk| {
                         task_prompt(&task, chunk, &dict, &style, &settings)
                     }),
@@ -375,6 +400,29 @@ impl DictationManager {
         app: &impl Shell,
         action: platform::Action,
     ) -> Result<(), String> {
+        let result = self.run(app, action);
+        if result.as_ref().is_err_and(|error| error != "Cancelled") {
+            self.play(Sound::Error);
+        }
+        result
+    }
+
+    /// Works until the text model gets the words, so the extra key may also come with the stop.
+    fn make_prompt(&self, app: &impl Shell) -> Result<(), String> {
+        let mut s = self.snapshot.lock().map_err(|e| e.to_string())?;
+        if s.mode != "dictate"
+            || s.prompt
+            || !matches!(s.phase, Phase::Starting | Phase::Recording | Phase::FinalizingAsr)
+        {
+            return Ok(());
+        }
+        s.prompt = true;
+        drop(s);
+        self.publish(app);
+        Ok(())
+    }
+
+    fn run(self: &Arc<Self>, app: &impl Shell, action: platform::Action) -> Result<(), String> {
         if matches!(action, Action::Cancel) {
             return self.cancel(app);
         }
@@ -383,6 +431,9 @@ impl DictationManager {
             let s = self.snapshot.lock().map_err(|e| e.to_string())?;
             (s.phase, s.review.is_some())
         };
+        if matches!(action, Action::Prompt) {
+            return self.make_prompt(app);
+        }
         if review {
             app.show_main();
             return Ok(());
@@ -390,7 +441,11 @@ impl DictationManager {
         if phase == Phase::Recording {
             return if matches!(
                 action,
-                Action::Stop | Action::Toggle(_) | Action::Translate(_) | Action::Edit(_)
+                Action::Stop
+                    | Action::Preview
+                    | Action::Toggle(_)
+                    | Action::Translate(_)
+                    | Action::Edit(_)
             ) {
                 self.stop(app)
             } else {
@@ -418,10 +473,11 @@ impl DictationManager {
                 };
                 app.insert(target, &text, &method)
             }
-            Action::Start(t) | Action::Toggle(t) => self.start_task(app, t, Task::Dictate),
-            Action::Edit(t) => self.start_task(app, t, Task::Edit(String::new())),
-            Action::Translate(t) => self.start_task(app, t, Task::Translate),
-            Action::Cancel | Action::Stop => Ok(()),
+            Action::Preview => self.start_task(app, 0, Task::Dictate, false),
+            Action::Start(t) | Action::Toggle(t) => self.start_task(app, t, Task::Dictate, true),
+            Action::Edit(t) => self.start_task(app, t, Task::Edit(String::new()), true),
+            Action::Translate(t) => self.start_task(app, t, Task::Translate, true),
+            Action::Cancel | Action::Stop | Action::Prompt => Ok(()),
         }
     }
 }

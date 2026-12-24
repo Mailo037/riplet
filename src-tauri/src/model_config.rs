@@ -279,6 +279,21 @@ pub fn preferred_translation_model(settings: &Settings) -> Option<String> {
         .map(|(path, _)| path.to_string_lossy().into_owned())
 }
 
+/// The settings for writing prompts. A model of their own also wins over a server, because the
+/// person picked it only for this. If its file is gone, the text cleanup does the work.
+pub fn for_prompts(settings: &Settings) -> Settings {
+    let mut selected = settings.clone();
+    if let Some(path) = settings
+        .prompt_model_path
+        .as_deref()
+        .filter(|path| path_status(Some(path)))
+    {
+        selected.text_model_path = Some(path.to_owned());
+        selected.text_server.on = false;
+    }
+    selected
+}
+
 #[derive(Debug)]
 pub struct Engine {
     pub path: std::path::PathBuf,
@@ -460,6 +475,23 @@ mod tests {
         custom.speech_model_path = Some("custom.gguf".into());
         db.save_settings(custom.clone()).unwrap();
         assert_eq!(db.get_settings().unwrap(), custom);
+    }
+
+    #[test]
+    fn prompts_use_their_own_model_only_if_it_is_there() {
+        let temp = tempfile::tempdir().unwrap();
+        let own = temp.path().join("own.gguf");
+        let path = own.to_string_lossy().into_owned();
+        let mut settings = Settings::default();
+        settings.text_model_path = Some("cleanup.gguf".into());
+        settings.text_server.on = true;
+        assert_eq!(for_prompts(&settings), settings);
+        settings.prompt_model_path = Some(path.clone());
+        assert_eq!(for_prompts(&settings), settings);
+        std::fs::write(&own, b"GGUF").unwrap();
+        let selected = for_prompts(&settings);
+        assert_eq!(selected.text_model_path, Some(path));
+        assert!(!selected.text_server.on && settings.text_server.on);
     }
 
     #[test]

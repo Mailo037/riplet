@@ -108,15 +108,19 @@ export function useOverlaySettings() {
     };
     const subscription = api.onSettingsChange(load).catch(() => undefined);
     void subscription.then(() => { if (active) void load(); });
+    const wake = () => { if (!document.hidden) void load(); };
+    document.addEventListener('visibilitychange', wake);
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', wake);
       void subscription.then((stop) => stop?.());
     };
   }, []);
   return {
     preview: settings?.overlay_preview ?? false,
     compact: settings?.compact_overlay ?? false,
-    dock: settings?.overlay_dock ?? 'bottom',
+    shortcutOnly: settings?.overlay_shortcut_only ?? false,
+    dock: settings?.overlay_shortcut_only ? 'bottom' as const : settings?.overlay_dock ?? 'bottom',
     // The bar must be drawn at its new place before the saved settings come back.
     setDock: (dock: Dock) => setSettings((old) => old && { ...old, overlay_dock: dock }),
   };
@@ -261,9 +265,9 @@ export function useModelDownloads() {
     }
   }
 
-  function download(kind: ModelKind, model?: string) {
+  function download(kind: ModelKind, model?: string, forPrompts = false) {
     return run(kind, async () => {
-      await api.downloadModel(kind, model);
+      await api.downloadModel(kind, model, forPrompts);
       setMessage(t('{name} downloaded.', { name: t(modelNames[kind]) }));
     }, model);
   }
