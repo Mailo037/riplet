@@ -60,7 +60,7 @@ The app is `src-tauri/target/android-release/Riplet_<version>_android.apk`, sign
 
 Run the debug executable with `--diagnostics` to inspect the local setup without opening a window. Check changed pages in light and dark themes at 760 × 560. Verify microphone capture, both models, and insertion into Notepad on a Windows machine. Automated tests do not cover the full dictation flow.
 
-Pull requests build the frontend and run the Rust tests on [Windows](../.github/workflows/test.yml), [macOS](../.github/workflows/macos.yml) and [Linux](../.github/workflows/linux.yml).
+Pull requests build the frontend and run the Rust tests on [Windows](../.github/workflows/test.yml), [macOS](../.github/workflows/macos.yml) and [Linux](../.github/workflows/linux.yml). To check main without a pull request, start only the Windows tests with `gh workflow run test.yml --ref main`.
 
 Languages marked `extra` in `src/languages.ts` use Whisper through `src-tauri/src/whisper.rs` instead of the main speech engine. Its engine and model are pinned there and in `model_config.rs`. `.github/workflows/afrikaans.yml` builds both and publishes them as a prerelease when an `afrikaans-*` tag is created. Never mark that release as latest, because the updater reads the latest one. The Windows workflow transcribes a real Afrikaans clip with them. Selected Whisper models use the same engine.
 
@@ -99,7 +99,7 @@ CPU speed depends on load. GPU support is in beta. The hardware probe checks dev
 
 One tag builds and updates every system together.
 
-Set the same stable version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml. Run npm install --package-lock-only and npm run test:native to refresh both lockfiles. Run npm run build and commit the tested source before tagging it.
+Set the same stable version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml. Run `npm install --package-lock-only` and `cargo update --workspace --manifest-path src-tauri/Cargo.toml` to refresh both lockfiles. Neither of them builds anything. Run npm run build and commit the tested source before tagging it.
 
 Push main and a matching stable tag such as `v0.1.1`. The [release workflow](https://github.com/Mailo037/riplet/actions/workflows/release.yml) has one build job per system. Each one runs the native tests and hands over its files as an artifact named `release-<system>`. When all of them are done, the publish job signs the files, verifies the signatures and publishes everything with one `latest.json`. If one system fails, nothing is published. The tag can also come from a release made on GitHub: mark it as a **pre-release**, and the workflow adds the files and then makes it the latest release. Until then the updater keeps offering the previous version. To add a system, add a build job and list it under `needs` of the publish job. If it updates itself, add its file to `updates` in `scripts/update-manifest.mjs` too. Only tag pushes publish. Use **Run workflow** on main to test the full build and signing process without publishing.
 

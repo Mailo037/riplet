@@ -12,7 +12,10 @@
 - The pill grows inside a window of fixed size. `set_overlay_area` tells the system which part takes clicks. Sizes live in `src/Overlay.tsx` and `dock.rs`, which also knows the eight places on the screen. The resting pill is always in the middle of the window, so changing its place needs no jump. Keep it that way. Shrink that area only after the movement ends, or Windows cuts the pill off.
 - Save settings through `useSettings().save`. It reads the stored settings first, so a finished download is not lost.
 - Riplet works offline by default. Only `remote.rs` may send dictations away, and only after the person chose a server. API keys stay in `secrets.rs`.
-- Checks: `npm run build`, `npm run test:native`. Look at every changed page in light and dark, and at 760 x 560.
+- Never build or test Rust on a PC. GitHub does that. This rules out `npm run desktop`, `npm run test:native`, `npm run build:desktop`, `npm run package:windows` and every `cargo build`, `cargo check` or `cargo test`.
+- On the PC run only `npm run build`, and only after changing the interface. After changing Rust, push to main and start one check with `gh workflow run test.yml --ref main`. Test as little as needed.
+- Work directly on main, without other branches. Pull before you start and push when you are done, because Riplet is worked on from two PCs, one at a time.
+- Look at every changed page in light and dark, and at 760 x 560.
 - When changing lists or menus, check expanded raw dictations and long microphone names at the minimum window size.
 - Write interface text in English with short, plain words, and wrap it in `t()` from `src/i18n`. The English text is the key. Add the translation to every file in `src/i18n`; `npm run build` names the missing ones. Text that comes from Rust stays English there and also goes into `src/i18n/messages.ts`.
 - German is about a third longer than English. Check new text in German at the minimum window size.
