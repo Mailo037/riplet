@@ -161,6 +161,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        env:
+          # The newest version of this action still uses an old Node function.
+          NODE_OPTIONS: --no-deprecation
         with:
           pattern: release-*
           path: files

@@ -25,7 +25,10 @@ if [ "$(cat "$BUILT" 2>/dev/null)" != "$WANTED" ] || [ ! -d "$GRADLE/src/main/jn
   mkdir -p src-tauri/target
   echo "$WANTED" > "$BUILT"
 fi
-npm run tauri -- android build --ci --apk --target "$TARGET"
+# Tauri's own Gradle file uses an old Android function. Only that message is left out.
+npm run tauri -- android build --ci --apk --target "$TARGET" 2>&1 | grep --line-buffered -vE \
+  -e '^w: .*/tauri-[^/]*/mobile/android/build\.gradle\.kts:.* is deprecated\.' \
+  -e '^This class is not used for the public extensions in AGP when android\.newDsl=true'
 
 mkdir -p "$(dirname "$OUTPUT")"
 "$TOOLS/zipalign" -f -P 16 4 "$GRADLE/build/outputs/apk/universal/release/app-universal-release-unsigned.apk" "$OUTPUT"
