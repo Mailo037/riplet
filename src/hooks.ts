@@ -207,6 +207,17 @@ export function useModelDownloads() {
     let unlisten: (() => void) | undefined;
     api.onModelDownloadProgress((next) => {
       if (!mounted || !(next.kind in modelNames)) return;
+      // The setup began in a window that is closed by now.
+      if (next.pair && !activeRef.current) {
+        activeRef.current = 'pair';
+        speechDone.current = false;
+        setActive('pair');
+      }
+      // The end of the setup. The window that began it hears it from its own request.
+      if (activeRef.current === 'pair' && !next.pair) {
+        if (localRequest.current) return;
+        activeRef.current = next.kind;
+      }
       if (activeRef.current === 'pair') {
         // The speech model is there and already works, so everything looks again.
         if (next.kind === 'text' && !speechDone.current) {
@@ -283,9 +294,8 @@ export function useModelDownloads() {
     return run(savePair ? 'pair' : 'engines', async () => {
       const paths = await api.installRuntimes(cpuOnly, !!savePair);
       if (savePair) {
-        if (!paths) throw new Error('Setup did not return its models.');
-        const [speech, text] = paths;
-        await savePair('speech_model_path', speech, text ? { text_model_path: text } : {});
+        if (!paths) throw new Error('Setup did not return both models.');
+        await savePair('speech_model_path', paths[0], { text_model_path: paths[1] });
       }
     });
   }

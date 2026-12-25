@@ -592,7 +592,7 @@ async fn install_local_runtimes(
     state: tauri::State<'_, Arc<DictationManager>>,
     cpu_only: Option<bool>,
     pair: Option<bool>,
-) -> Result<Option<(String, Option<String>)>, String> {
+) -> Result<Option<[String; 2]>, String> {
     let manager = state.inner().clone();
     {
         let mut running = manager
@@ -642,27 +642,37 @@ async fn install_local_runtimes(
             downloader::download(kind, None, &dir, cancelled, &app)
                 .map(|p| p.to_string_lossy().into_owned())
         };
-        let speech = download("speech")?;
-        // Dictating works from here on, only without the cleanup. An own model stays until both are there.
-        {
+        // Saved here, because the window can be closed by now. Own models stay until the window says so.
+        let use_model = |speech: bool, path: &str| {
             let _guard = worker.settings_lock.lock().map_err(|e| e.to_string())?;
             let mut settings = worker.storage.get_settings()?;
-            if !model_config::model_status(&settings).speech {
-                settings.speech_model_path = Some(speech.clone());
-                worker.storage.save_settings(settings)?;
-                let _ = app.emit("settings-changed", ());
+            let status = model_config::model_status(&settings);
+            if speech && !status.speech {
+                settings.speech_model_path = Some(path.to_owned());
+            } else if !speech && !status.text {
+                settings.text_model_path = Some(path.to_owned());
+            } else {
+                return Ok(());
             }
-        }
-        // A phone starts in Fast mode and does not need the second model for it.
-        let text = if platform::PHONE && settings.fast_mode {
-            None
-        } else {
-            Some(download("text")?)
+            worker.storage.save_settings(settings)?;
+            let _ = app.emit("settings-changed", ());
+            Ok::<_, String>(())
         };
+        let mut setup = downloader::PairSetup::start(&app);
+        // Dictating works as soon as this one is there, only without the cleanup.
+        let paths = download("speech").and_then(|speech| {
+            use_model(true, &speech)?;
+            let text = download("text")?;
+            use_model(false, &text)?;
+            Ok([speech, text])
+        });
         if cancelled.load(Ordering::Acquire) {
+            setup.result = "cancelled";
             return Err("Cancelled".into());
         }
-        Ok(Some((speech, text)))
+        let paths = paths?;
+        setup.result = "complete";
+        Ok(Some(paths))
     })
     .await
     .map_err(|e| e.to_string())

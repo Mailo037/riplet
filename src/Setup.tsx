@@ -4,7 +4,6 @@ import { formatBytes } from './format';
 import type { ModelDownloads, SettingsStore } from './hooks';
 import { t } from './i18n';
 import { api, desktopAvailable, errorMessage, type ModelOption } from './ipc';
-import { onPhone } from './platform';
 import { Button, Reveal } from './ui/base';
 import { useLayers } from './ui/layers';
 
@@ -27,10 +26,8 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
     return () => { current = false; };
   }, [completedVersion]);
 
-  // A phone in Fast mode only needs the speech model.
-  const alone = onPhone && !!settings?.fast_mode;
-  const pair = models.filter((model) => model.recommended && !(alone && model.kind === 'text'));
-  const complete = pair.length === (alone ? 1 : 2);
+  const pair = models.filter((model) => model.recommended);
+  const complete = pair.length === 2;
   const enginesReady = Boolean(engines?.speech.available && engines.text.available);
   const custom = !!settings && (!/^nemo-speech(\.exe)?$/.test(settings.asr_binary) || !/^llama-(server|cli)(\.exe)?$/.test(settings.llama_binary));
   const selected = (model: ModelOption) => settings?.[model.kind === 'speech' ? 'speech_model_path' : 'text_model_path'] === model.path;

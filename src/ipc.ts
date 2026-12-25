@@ -141,6 +141,8 @@ export interface ModelDownloadProgress {
   downloaded: number;
   total: number;
   stage: string;
+  // Part of the first setup.
+  pair: boolean;
 }
 
 export const desktopAvailable = isTauri();
@@ -246,7 +248,7 @@ export const api = {
   forgetServerKey: (url: string) => invoke<void>('forget_server_key', { url }),
   getModelStatus: () => invoke<ModelStatus>('get_model_status'),
   getRuntimeStatus: () => invoke<RuntimeStatus>('get_runtime_status'),
-  installRuntimes: (cpuOnly: boolean, pair: boolean) => invoke<[string, string | null] | null>('install_local_runtimes', { cpuOnly, pair }),
+  installRuntimes: (cpuOnly: boolean, pair: boolean) => invoke<[string, string] | null>('install_local_runtimes', { cpuOnly, pair }),
   listModels: () => invoke<ModelOption[]>('list_models'),
   // For prompts the model becomes the one for prompts, and the text cleanup keeps its own.
   downloadModel: (kind: ModelKind, model?: string, forPrompts = false) => invoke<string>('download_model', { kind, model: model ?? null, forPrompts }),

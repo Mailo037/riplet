@@ -41,6 +41,31 @@ pub struct ModelDownloadProgress {
     pub downloaded: u64,
     pub total: u64,
     pub stage: &'static str,
+    /// Part of the first setup. A window that opens in the middle of it shows the right thing.
+    pub pair: bool,
+}
+
+static PAIR: AtomicBool = AtomicBool::new(false);
+
+/// The first setup, for as long as this exists. At its end every window hears how it went.
+pub struct PairSetup<'a> {
+    app: &'a tauri::AppHandle,
+    pub result: &'static str,
+}
+impl<'a> PairSetup<'a> {
+    pub fn start(app: &'a tauri::AppHandle) -> Self {
+        PAIR.store(true, Ordering::Release);
+        Self {
+            app,
+            result: "failed",
+        }
+    }
+}
+impl Drop for PairSetup<'_> {
+    fn drop(&mut self) {
+        PAIR.store(false, Ordering::Release);
+        emit_progress(self.app, ModelKind::Text, 0, 0, self.result);
+    }
 }
 
 pub struct ModelSpec {
@@ -100,6 +125,7 @@ fn emit_progress(
             downloaded,
             total,
             stage,
+            pair: PAIR.load(Ordering::Acquire),
         },
     );
 }
