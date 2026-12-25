@@ -199,6 +199,7 @@ export function useModelDownloads() {
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const activeRef = useRef<DownloadTask | null>(null);
   const localRequest = useRef(false);
+  const speechDone = useRef(false);
 
   useEffect(() => {
     if (!desktopAvailable) return;
@@ -207,6 +208,11 @@ export function useModelDownloads() {
     api.onModelDownloadProgress((next) => {
       if (!mounted || !(next.kind in modelNames)) return;
       if (activeRef.current === 'pair') {
+        // The speech model is there and already works, so everything looks again.
+        if (next.kind === 'text' && !speechDone.current) {
+          speechDone.current = true;
+          setCompletedVersion((version) => version + 1);
+        }
         setProgress(next);
         return;
       }
@@ -243,6 +249,7 @@ export function useModelDownloads() {
     if (activeRef.current || (!listening && task !== 'engines')) return;
     activeRef.current = task;
     localRequest.current = true;
+    speechDone.current = false;
     setActive(task);
     setActiveModel(model ?? null);
     setProgress(null);

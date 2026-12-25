@@ -38,7 +38,7 @@ export function HomePage({ dictation, store, setup, onSetup, showCards, onHideCa
   const missing = running && store.ready && !store.ready.speech ? `${t('Getting Riplet ready.')}${setup.percent === null ? '' : ` ${setup.percent}%`}`
     : needsEngines ? t('One download, then you can start.')
     : store.ready && !store.ready.speech ? t('One download, then you can start.')
-    : store.ready && !store.settings?.fast_mode && !store.ready.text ? t('Add a text model or turn on Fast mode to dictate.')
+    : store.ready && !running && !store.settings?.fast_mode && !store.ready.text ? t('Add a text model or turn on Fast mode to dictate.')
     : null;
   const displayRecent = recent?.entries.length ? recent : !desktopAvailable ? demoHomeHistory : recent ?? { entries: [], counts: [] };
   const shortcut = shortcutLabel(store.settings?.shortcut ?? 'Ctrl+Win');

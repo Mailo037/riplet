@@ -42,6 +42,7 @@ The app is `src-tauri/target/android-release/Riplet_<version>_android.apk`, sign
 
 - The pages, the Rust core, the models and the engines are the same as on a computer. `src/phone.css` adapts the layout, `src-tauri/src/platform/android` answers what differs, and `src-tauri/gen/android` holds the small Kotlin part.
 - Riplet types as a keyboard. `Keyboard.kt` shows `src/Keyboard.tsx` in a web view, and `src/keyboardBridge.ts` takes the place of Tauri there. The keyboard page comes from the built app, so it stays empty with `tauri android dev`.
+- During a download `Working.kt` keeps the app awake. Otherwise Android cuts its network when the screen goes off.
 - `scripts/android-engines.sh` builds NeMo-Speech.cpp for Android and downloads llama.cpp. Both are programs that are named like libraries, because Android only starts programs from the library folder of an app.
 - There is no Scratchpad, pill, shortcut, voice editing, translation or Whisper engine on Android yet, so Afrikaans does not work there.
 - The [Android workflow](../.github/workflows/android.yml) builds the app and uses it once in an emulator, with real models. It keeps pictures and a video.

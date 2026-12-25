@@ -39,6 +39,9 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
   const fresh = !desktopAvailable || (!!engines && store.checkedVersion === completedVersion && loadedVersion === completedVersion);
   const stage = running ? 'running' : !fresh ? 'checking' : usable ? 'ready' : 'needed';
 
+  // The text model may still be on its way. Until then there is no cleanup.
+  const canDictate = stage === 'ready' || (running && works('speech'));
+
   const speechDone = running && progress?.kind === 'text';
   const checking = running && !!progress && /verif|complete/i.test(progress.stage);
   const loaded = (model: ModelOption) => {
@@ -64,7 +67,7 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
   }
 
   return {
-    models, pair, stage, percent, status, remaining, enginesReady, custom, inUse, error, start,
+    models, pair, stage, canDictate, percent, status, remaining, enginesReady, custom, inUse, error, start,
     canStart: stage === 'needed' && active === null && downloads.listening && pair.length === 2 && (!custom || enginesReady),
     canUseCpu: stage === 'needed' && !enginesReady && !custom && /engine setup failed/i.test(downloads.cause ?? ''),
   } as const;

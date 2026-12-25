@@ -116,6 +116,20 @@ impl Drop for DuckGuard {
     }
 }
 
+/// Lets a download go on in the background and with the screen off, for as long as this exists.
+pub struct KeepWorking;
+impl KeepWorking {
+    pub fn start() -> Self {
+        host::call("keepWorking", &["on"]);
+        Self
+    }
+}
+impl Drop for KeepWorking {
+    fn drop(&mut self) {
+        host::call("keepWorking", &["off"]);
+    }
+}
+
 pub fn insertion_target(target: isize) -> isize {
     target
 }

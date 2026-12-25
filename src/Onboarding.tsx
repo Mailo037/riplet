@@ -97,7 +97,7 @@ function TryStep({ settings, setup, dictation, onClear, back, onFinish }: Omit<S
   const started = useRef(false);
   const { snapshot } = dictation;
   const { mode } = phaseDetails(snapshot);
-  const ready = setup.stage === 'ready';
+  const ready = setup.canDictate;
   const phase = snapshot?.phase;
   const result = snapshot?.final_text ?? '';
   const live = mode === 'recording' || mode === 'processing';
@@ -163,7 +163,7 @@ export function Onboarding({ dictation, store, downloads, setup, start, onFinish
       <footer className="onboarding-footer">
         <Button onClick={() => go(at - 1)}>{t('Back')}</Button>
         <ol aria-label={t('Step {step} of {total}', { step: at, total: steps.length - 1 })}>{steps.slice(1).map(({ id }, index) => <li key={id} className={index < at ? 'on' : ''} />)}</ol>
-        {clear < 1 && (!last || setup.stage === 'ready') && <Button onClick={last ? onFinish : next}>{t('Skip')}</Button>}
+        {clear < 1 && (!last || setup.canDictate) && <Button onClick={last ? onFinish : next}>{t('Skip')}</Button>}
       </footer>
     </>}
   </main>;

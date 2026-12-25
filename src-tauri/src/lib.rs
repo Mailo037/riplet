@@ -534,6 +534,7 @@ async fn download_model(
             let model = model.as_deref();
             let file = model_config::catalog_model(&kind, model)?.file;
             let cancelled = &worker.download_cancelled;
+            let _working = platform::KeepWorking::start();
             let path = if model_config::speech_engine(file) == model_config::SpeechKind::Whisper {
                 whisper::install(&app, &data, &kind, model, cancelled)?
             } else {
@@ -636,11 +637,23 @@ async fn install_local_runtimes(
             .app_local_data_dir()
             .map_err(|e| e.to_string())?
             .join("models");
+        let _working = platform::KeepWorking::start();
         let download = |kind| {
             downloader::download(kind, None, &dir, cancelled, &app)
                 .map(|p| p.to_string_lossy().into_owned())
         };
-        let paths = [download("speech")?, download("text")?];
+        let speech = download("speech")?;
+        // Dictating works from here on, only without the cleanup. An own model stays until both are there.
+        {
+            let _guard = worker.settings_lock.lock().map_err(|e| e.to_string())?;
+            let mut settings = worker.storage.get_settings()?;
+            if !model_config::model_status(&settings).speech {
+                settings.speech_model_path = Some(speech.clone());
+                worker.storage.save_settings(settings)?;
+                let _ = app.emit("settings-changed", ());
+            }
+        }
+        let paths = [speech, download("text")?];
         if cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }

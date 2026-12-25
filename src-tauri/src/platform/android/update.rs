@@ -59,7 +59,8 @@ fn download(app: &tauri::AppHandle, version: &str) -> Result<PathBuf, String> {
     let mut answer = reqwest::blocking::Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(3600))
+        // For every single read, so a dead connection does not wait for ever.
+        .timeout(Duration::from_secs(30))
         .build()
         .and_then(|client| {
             let name = format!("Riplet_{version}_android.apk");
@@ -98,7 +99,9 @@ fn download(app: &tauri::AppHandle, version: &str) -> Result<PathBuf, String> {
 pub async fn install_version(app: tauri::AppHandle, version: String) -> Result<(), String> {
     numbers(&version).ok_or(FAILED)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let working = super::KeepWorking::start();
         let file = download(&app, &version)?;
+        drop(working);
         let _ = app.emit("update-progress", 100);
         match host::call("installUpdate", &[&file.to_string_lossy()]).as_deref() {
             Some("installed") => Ok(()),

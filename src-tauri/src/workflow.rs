@@ -172,6 +172,13 @@ impl DictationManager {
             return Err("Download a speech model in Settings.".into());
         }
         check_language(&settings)?;
+        // The first setup is still loading the text model. Until then there is no cleanup.
+        if matches!(task, Task::Dictate)
+            && !models.text
+            && self.download_in_progress.lock().is_ok_and(|on| *on)
+        {
+            settings.fast_mode = true;
+        }
         if !settings.fast_mode && !models.text {
             return Err("Download a text model or turn on Fast mode for plain dictation.".into());
         }

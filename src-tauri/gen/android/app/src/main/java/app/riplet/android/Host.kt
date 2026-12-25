@@ -67,6 +67,14 @@ object Host {
         return null
     }
 
+    /** Keeps a download alive while Riplet is not in front, see `Working.kt`. */
+    @JvmStatic fun keepWorking(state: String): String? {
+        val service = Intent(context, Working::class.java)
+        // Without it the download still runs as long as Riplet is open.
+        runCatching { if (state == "on") context.startService(service) else context.stopService(service) }
+        return null
+    }
+
     /** Returns "installed", "cancelled" or what went wrong. */
     @JvmStatic fun installUpdate(file: String): String = Updates.install(context, File(file))
 

@@ -75,6 +75,16 @@ pub fn bundled_engine(_kind: &str) -> Option<crate::model_config::Engine> {
     None
 }
 
+/// Lets a download go on while Riplet is not in front. Only a phone would stop it.
+#[cfg(desktop)]
+pub struct KeepWorking;
+#[cfg(desktop)]
+impl KeepWorking {
+    pub fn start() -> Self {
+        Self
+    }
+}
+
 /// What the dictation shortcut asks for. The number is the window that gets the text.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(mobile, allow(dead_code))]

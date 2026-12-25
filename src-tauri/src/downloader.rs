@@ -1,8 +1,9 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, RANGE};
@@ -182,7 +183,7 @@ fn verify_file(path: &Path, spec: &ModelSpec, cancelled: &AtomicBool) -> Result<
     Ok(size == spec.size && format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(spec.sha256))
 }
 
-fn content_range_matches(response: &Response, start: u64, total: u64) -> bool {
+fn content_range_matches(response: &Response, start: u64, end: u64, total: u64) -> bool {
     let Some(value) = response
         .headers()
         .get(CONTENT_RANGE)
@@ -190,123 +191,295 @@ fn content_range_matches(response: &Response, start: u64, total: u64) -> bool {
     else {
         return false;
     };
-    let Some((bounds, length)) = value
-        .strip_prefix("bytes ")
-        .and_then(|value| value.split_once('/'))
-    else {
-        return false;
-    };
-    let Some((first, last)) = bounds.split_once('-') else {
-        return false;
-    };
-    first.parse::<u64>().ok() == Some(start)
-        && last.parse::<u64>().ok() == Some(total - 1)
-        && length.parse::<u64>().ok() == Some(total)
+    value == format!("bytes {start}-{}/{total}", end - 1)
         && response
             .content_length()
-            .is_none_or(|length| length == total - start)
+            .is_none_or(|length| length == end - start)
 }
 
-fn request(client: &Client, spec: &ModelSpec, start: u64) -> Result<Response, String> {
-    let mut builder = client.get(spec.url).header(ACCEPT_ENCODING, "identity");
-    if start > 0 {
-        builder = builder.header(RANGE, format!("bytes={start}-"));
+/// A file arrives in pieces over several connections. On a weak network one lost connection then
+/// only slows down its own piece, and a stopped download keeps every finished piece.
+const PIECE: u64 = 4 * 1024 * 1024;
+const CONNECTIONS: usize = 4;
+/// Silence for this long means that the connection is dead, for example after a change of network.
+const SILENCE: Duration = Duration::from_secs(15);
+/// Without a single new byte for this long the download stops with an error.
+const GIVE_UP: Duration = Duration::from_secs(180);
+
+/// Lists the finished pieces of a partial file, one number per line.
+fn marks_path(part: &Path) -> PathBuf {
+    let mut name = part.as_os_str().to_owned();
+    name.push(".pieces");
+    name.into()
+}
+
+fn remove_if_there(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("Cannot restart model download: {error}"))
+        }
+        _ => Ok(()),
     }
-    builder
+}
+
+/// The pieces that are still missing, the first one last. Partial files of older versions have no
+/// list, but they are complete up to their end.
+fn missing_pieces(part: &Path, size: u64) -> Result<Vec<u64>, String> {
+    let marks = marks_path(part);
+    let length = regular_file_size(part)?;
+    let listed = regular_file_size(&marks)?.is_some();
+    let done: std::collections::HashSet<u64> = match length {
+        Some(_) if listed => fs::read_to_string(&marks)
+            .map_err(|error| format!("Cannot read partial model file: {error}"))?
+            .split_inclusive('\n')
+            // A line without its end was cut off.
+            .filter_map(|line| line.strip_suffix('\n')?.parse().ok())
+            .collect(),
+        length => {
+            let done = 0..length.unwrap_or(0) / PIECE;
+            let text: String = done.clone().map(|piece| format!("{piece}\n")).collect();
+            fs::write(&marks, text)
+                .map_err(|error| format!("Cannot write partial model file: {error}"))?;
+            done.collect()
+        }
+    };
+    Ok((0..size.div_ceil(PIECE))
+        .rev()
+        .filter(|piece| !done.contains(piece))
+        .collect())
+}
+
+/// The connection can be tried again, everything else ends the download.
+enum Trouble {
+    Lost(String),
+    Fatal(String),
+}
+
+struct Transfer<'a> {
+    client: &'a Client,
+    url: &'a str,
+    /// Where the server sent us, so not every piece has to ask again.
+    address: Mutex<String>,
+    part: &'a Path,
+    size: u64,
+    missing: Mutex<Vec<u64>>,
+    marks: Mutex<File>,
+    done: AtomicU64,
+    last_byte: Mutex<Instant>,
+    failed: Mutex<Option<String>>,
+    cancelled: &'a AtomicBool,
+    report: &'a (dyn Fn(u64) + Sync),
+}
+
+impl Transfer<'_> {
+    fn stopped(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire) || self.failed.lock().map_or(true, |f| f.is_some())
+    }
+
+    /// Fetches one piece after the other until none is left.
+    fn work(&self) {
+        if let Err(error) = self.pieces() {
+            if let Ok(mut failed) = self.failed.lock() {
+                failed.get_or_insert(error);
+            }
+        }
+    }
+
+    fn pieces(&self) -> Result<(), String> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .open(self.part)
+            .map_err(|error| format!("Cannot open partial model file: {error}"))?;
+        loop {
+            let next = self.missing.lock().map_err(|e| e.to_string())?.pop();
+            let Some(piece) = next else { return Ok(()) };
+            let mut at = piece * PIECE;
+            let end = (at + PIECE).min(self.size);
+            let mut pause = Duration::from_millis(500);
+            while at < end {
+                if self.stopped() {
+                    return Ok(());
+                }
+                let before = at;
+                match self.fetch(&mut file, &mut at, end) {
+                    Ok(()) => {}
+                    Err(Trouble::Fatal(error)) => return Err(error),
+                    Err(Trouble::Lost(error)) => {
+                        let silent = self.last_byte.lock().map_err(|e| e.to_string())?.elapsed();
+                        if silent >= GIVE_UP {
+                            return Err(error);
+                        }
+                        // The address may have expired.
+                        *self.address.lock().map_err(|e| e.to_string())? = self.url.to_owned();
+                        if at > before {
+                            pause = Duration::from_millis(500);
+                        }
+                        let until = Instant::now() + pause;
+                        while Instant::now() < until && !self.stopped() {
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        pause = (pause * 2).min(Duration::from_secs(8));
+                    }
+                }
+            }
+            let mut marks = self.marks.lock().map_err(|e| e.to_string())?;
+            marks
+                .write_all(format!("{piece}\n").as_bytes())
+                .map_err(|error| format!("Cannot write partial model file: {error}"))?;
+        }
+    }
+
+    fn fetch(&self, file: &mut File, at: &mut u64, end: u64) -> Result<(), Trouble> {
+        let fatal = |error: std::io::Error| {
+            Trouble::Fatal(format!("Cannot write partial model file: {error}"))
+        };
+        let address = match self.address.lock() {
+            Ok(address) => address.clone(),
+            Err(error) => return Err(Trouble::Fatal(error.to_string())),
+        };
+        let mut response = request(self.client, &address, *at, end).map_err(Trouble::Lost)?;
+        if response.status() != StatusCode::PARTIAL_CONTENT
+            || !content_range_matches(&response, *at, end, self.size)
+        {
+            return Err(Trouble::Lost(format!(
+                "Model download returned HTTP {}",
+                response.status()
+            )));
+        }
+        if let Ok(mut address) = self.address.lock() {
+            *address = response.url().to_string();
+        }
+        file.seek(SeekFrom::Start(*at)).map_err(fatal)?;
+        let mut buffer = [0u8; 64 * 1024];
+        while *at < end {
+            if self.stopped() {
+                return Ok(());
+            }
+            let count = response
+                .read(&mut buffer)
+                .map_err(|error| Trouble::Lost(format!("Cannot read model download: {error}")))?;
+            if count == 0 {
+                return Err(Trouble::Lost("The model download ended early".into()));
+            }
+            if count as u64 > end - *at {
+                return Err(Trouble::Lost("Model server sent more data than expected".into()));
+            }
+            file.write_all(&buffer[..count]).map_err(fatal)?;
+            *at += count as u64;
+            if let Ok(mut last) = self.last_byte.lock() {
+                *last = Instant::now();
+            }
+            let done = self.done.fetch_add(count as u64, Ordering::AcqRel) + count as u64;
+            (self.report)(done);
+        }
+        Ok(())
+    }
+}
+
+fn request(client: &Client, url: &str, start: u64, end: u64) -> Result<Response, String> {
+    client
+        .get(url)
+        .header(ACCEPT_ENCODING, "identity")
+        .header(RANGE, format!("bytes={start}-{}", end - 1))
         .send()
         .map_err(|error| format!("Cannot download model: {error}"))
 }
 
+/// `client` needs a time limit of `SILENCE`: it counts for every single read.
 fn download_to_part(
     client: &Client,
     part: &Path,
-    spec: &ModelSpec,
-    kind: ModelKind,
+    url: &str,
+    size: u64,
     cancelled: &AtomicBool,
-    app: &tauri::AppHandle,
-    mut offset: u64,
+    report: &(dyn Fn(u64) + Sync),
 ) -> Result<(), String> {
     check_cancelled(cancelled)?;
-    let mut response = request(client, spec, offset)?;
-    if offset > 0 {
-        match response.status() {
-            StatusCode::PARTIAL_CONTENT if content_range_matches(&response, offset, spec.size) => {}
-            StatusCode::OK => offset = 0, // Server ignored Range: use its full response, never append it.
-            StatusCode::PARTIAL_CONTENT | StatusCode::RANGE_NOT_SATISFIABLE => {
-                drop(response);
-                offset = 0;
-                response = request(client, spec, 0)?;
-            }
-            _ => {
-                return Err(format!(
-                    "Model download returned HTTP {}",
-                    response.status()
-                ))
-            }
+    // Tells at once if there is no network, and whether the server knows pieces.
+    let first = request(client, url, 0, 1)?;
+    match first.status() {
+        StatusCode::PARTIAL_CONTENT if content_range_matches(&first, 0, 1, size) => {}
+        StatusCode::PARTIAL_CONTENT => {
+            return Err("Model server returned an unexpected download size".into())
         }
+        StatusCode::OK => return download_whole(first, part, size, cancelled, report),
+        status => return Err(format!("Model download returned HTTP {status}")),
     }
-    if offset == 0 {
-        if response.status() != StatusCode::OK {
-            return Err(format!(
-                "Model download returned HTTP {}",
-                response.status()
-            ));
+    let missing = missing_pieces(part, size)?;
+    let open = |options: &mut OpenOptions, path: &Path| {
+        options
+            .create(true)
+            .open(path)
+            .map_err(|error| format!("Cannot open partial model file: {error}"))
+    };
+    let file = open(OpenOptions::new().write(true).truncate(false), part)?;
+    let left: u64 = missing
+        .iter()
+        .map(|piece| PIECE.min(size - piece * PIECE))
+        .sum();
+    let transfer = Transfer {
+        client,
+        url,
+        address: Mutex::new(first.url().to_string()),
+        part,
+        size,
+        missing: Mutex::new(missing),
+        marks: Mutex::new(open(OpenOptions::new().append(true), &marks_path(part))?),
+        done: AtomicU64::new(size - left),
+        last_byte: Mutex::new(Instant::now()),
+        failed: Mutex::new(None),
+        cancelled,
+        report,
+    };
+    drop(first);
+    report(size - left);
+    std::thread::scope(|scope| {
+        for _ in 0..CONNECTIONS {
+            scope.spawn(|| transfer.work());
         }
-        if response.headers().contains_key(CONTENT_RANGE) {
-            return Err("Model server sent an unexpected Content-Range".into());
-        }
+    });
+    check_cancelled(cancelled)?;
+    if let Some(error) = transfer.failed.into_inner().map_err(|e| e.to_string())? {
+        return Err(error);
     }
-    if response
-        .content_length()
-        .is_some_and(|length| length != spec.size - offset)
-    {
+    file.sync_all()
+        .map_err(|error| format!("Cannot save partial model file: {error}"))?;
+    remove_if_there(&marks_path(part))
+}
+
+/// For servers and proxies that only send the whole file.
+fn download_whole(
+    mut response: Response,
+    part: &Path,
+    size: u64,
+    cancelled: &AtomicBool,
+    report: &(dyn Fn(u64) + Sync),
+) -> Result<(), String> {
+    if response.content_length().is_some_and(|length| length != size) {
         return Err("Model server returned an unexpected download size".into());
     }
-    check_cancelled(cancelled)?;
-    let mut file = if offset > 0 {
-        OpenOptions::new().append(true).open(part)
-    } else {
-        if regular_file_size(part)?.is_some() {
-            fs::remove_file(part)
-                .map_err(|error| format!("Cannot restart model download: {error}"))?;
-        }
-        OpenOptions::new().write(true).create_new(true).open(part)
-    }
-    .map_err(|error| format!("Cannot open partial model file: {error}"))?;
-
-    let mut downloaded = offset;
-    let mut reported = offset;
-    emit_progress(app, kind, downloaded, spec.size, "downloading");
-    let mut buffer = [0u8; 128 * 1024];
-    loop {
+    regular_file_size(part)?;
+    remove_if_there(part)?;
+    remove_if_there(&marks_path(part))?;
+    let mut file = File::create(part)
+        .map_err(|error| format!("Cannot open partial model file: {error}"))?;
+    let mut buffer = [0u8; 64 * 1024];
+    let mut done = 0;
+    while done < size {
         check_cancelled(cancelled)?;
         let count = response
             .read(&mut buffer)
             .map_err(|error| format!("Cannot read model download: {error}"))?;
         if count == 0 {
-            break;
-        }
-        if count as u64 > spec.size - downloaded {
-            return Err("Model server sent more data than expected".into());
+            return Err(format!("Model download is incomplete ({done} of {size} bytes)"));
         }
         file.write_all(&buffer[..count])
             .map_err(|error| format!("Cannot write partial model file: {error}"))?;
-        downloaded += count as u64;
-        if downloaded - reported >= 1024 * 1024 || downloaded == spec.size {
-            emit_progress(app, kind, downloaded, spec.size, "downloading");
-            reported = downloaded;
-        }
+        done += count as u64;
+        report(done);
     }
     file.sync_all()
-        .map_err(|error| format!("Cannot save partial model file: {error}"))?;
-    check_cancelled(cancelled)?;
-    if downloaded != spec.size {
-        return Err(format!(
-            "Model download is incomplete ({downloaded} of {} bytes)",
-            spec.size
-        ));
-    }
-    Ok(())
+        .map_err(|error| format!("Cannot save partial model file: {error}"))
 }
 
 fn promote_verified(
@@ -364,12 +537,14 @@ pub fn download_file(
             .map_err(|error| format!("Cannot remove invalid model file: {error}"))?;
     }
 
-    let mut offset = regular_file_size(&part)?.unwrap_or(0);
-    if offset > spec.size {
+    let length = regular_file_size(&part)?.unwrap_or(0);
+    // With a list of its pieces a file can have its full length and still have gaps.
+    let whole = regular_file_size(&marks_path(&part))?.is_none();
+    if length > spec.size {
         fs::remove_file(&part)
             .map_err(|error| format!("Cannot remove oversized partial model file: {error}"))?;
-        offset = 0;
-    } else if offset == spec.size {
+        remove_if_there(&marks_path(&part))?;
+    } else if length == spec.size && whole {
         emit_progress(app, kind, spec.size, spec.size, "verifying");
         if verify_file(&part, spec, cancelled)? {
             promote_verified(&part, &destination, spec, cancelled)?;
@@ -378,7 +553,6 @@ pub fn download_file(
         }
         fs::remove_file(&part)
             .map_err(|error| format!("Cannot remove invalid partial model file: {error}"))?;
-        offset = 0;
     }
 
     let client = Client::builder()
@@ -392,11 +566,19 @@ pub fn download_file(
                 attempt.follow()
             }
         }))
-        .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(3600))
+        .connect_timeout(SILENCE)
+        .timeout(SILENCE)
         .build()
         .map_err(|error| format!("Cannot initialize secure model download: {error}"))?;
-    download_to_part(&client, &part, spec, kind, cancelled, app, offset)?;
+    let reported = Mutex::new(None::<u64>);
+    download_to_part(&client, &part, spec.url, spec.size, cancelled, &|done| {
+        let Ok(mut reported) = reported.lock() else { return };
+        // The connections finish out of order, but the number only goes up.
+        if reported.is_none_or(|last| done >= last + 1024 * 1024 || (done == spec.size && last < done)) {
+            *reported = Some(done);
+            emit_progress(app, kind, done, spec.size, "downloading");
+        }
+    })?;
     emit_progress(app, kind, spec.size, spec.size, "verifying");
     if !verify_file(&part, spec, cancelled)? {
         fs::remove_file(&part)
@@ -445,5 +627,82 @@ mod tests {
         let cancelled = AtomicBool::new(false);
         fs::write(&path, b"not a model").unwrap();
         assert!(!verify_file(&path, &spec, &cancelled).unwrap());
+    }
+
+    /// Serves `data`. Every third connection breaks in the middle, like a phone that loses its network.
+    fn shaky_server(data: std::sync::Arc<Vec<u8>>, pieces: bool) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/model", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (count, stream) in listener.incoming().enumerate() {
+                let (mut stream, data) = (stream.unwrap(), data.clone());
+                std::thread::spawn(move || {
+                    let mut head = Vec::new();
+                    let mut byte = [0];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        if stream.read(&mut byte).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        head.push(byte[0]);
+                    }
+                    let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                    let range = head.split("bytes=").nth(1).unwrap().lines().next().unwrap();
+                    let (from, to) = range.split_once('-').unwrap();
+                    let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
+                    let (status, body) = if pieces {
+                        let range = format!("Content-Range: bytes {from}-{to}/{}\r\n", data.len());
+                        (format!("206 Partial Content\r\n{range}"), &data[from..=to])
+                    } else {
+                        ("200 OK\r\n".into(), &data[..])
+                    };
+                    let length = body.len();
+                    let head = format!("HTTP/1.1 {status}Content-Length: {length}\r\nConnection: close\r\n\r\n");
+                    let sent = if pieces && count % 3 == 2 { length / 2 } else { length };
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&body[..sent]);
+                });
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn downloads_survive_lost_connections_and_continue() {
+        let data: Vec<u8> = (0..PIECE * 5 + 1234).map(|n| (n * 31 % 251) as u8).collect();
+        let size = data.len() as u64;
+        let data = std::sync::Arc::new(data);
+        let client = Client::builder().no_proxy().timeout(SILENCE).build().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let cancelled = AtomicBool::new(false);
+        for pieces in [true, false] {
+            let url = shaky_server(data.clone(), pieces);
+            let part = directory.path().join(format!("{pieces}.part"));
+            // An older version left the first piece and a bit more.
+            fs::write(&part, &data[..PIECE as usize + 99]).unwrap();
+            let first = Mutex::new(None);
+            let last = AtomicU64::new(0);
+            download_to_part(&client, &part, &url, size, &cancelled, &|done| {
+                first.lock().unwrap().get_or_insert(done);
+                last.fetch_max(done, Ordering::AcqRel);
+            })
+            .unwrap();
+            assert!(fs::read(&part).unwrap() == *data);
+            assert!(!marks_path(&part).exists());
+            assert_eq!(last.load(Ordering::Acquire), size);
+            if pieces {
+                assert_eq!(first.into_inner().unwrap(), Some(PIECE));
+            }
+        }
+    }
+
+    #[test]
+    fn finished_pieces_are_remembered() {
+        let directory = tempfile::tempdir().unwrap();
+        let part = directory.path().join("model.part");
+        assert_eq!(missing_pieces(&part, PIECE * 2 + 1).unwrap(), [2, 1, 0]);
+        // The last piece can be there before the first one. A cut off line does not count.
+        fs::write(&part, vec![0; 10]).unwrap();
+        fs::write(marks_path(&part), "2\n1").unwrap();
+        assert_eq!(missing_pieces(&part, PIECE * 2 + 1).unwrap(), [1, 0]);
     }
 }
