@@ -181,7 +181,7 @@ def open_recording():
     text = wait_for("(?i).*coffee.*", seconds=240)[0]
     print(f"Recording: text after {time.time() - start:.1f} s: {text}")
     picture("13-text")
-    tap("Save.*")
+    tap("Save to History")
     time.sleep(2)
     picture("14-history")
     if not any("coffee" in text.lower() for text, _ in nodes()):
