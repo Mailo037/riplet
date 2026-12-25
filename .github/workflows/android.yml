@@ -9,6 +9,10 @@ on:
       audio:
         description: Sound of the emulator
         default: pulse
+      skip_microphone:
+        description: Leave out the test of the microphone
+        type: boolean
+        default: false
       probe:
         description: Only test the microphone
         type: boolean
@@ -19,7 +23,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: android-${{ github.ref }}-${{ inputs.audio }}
+  group: android-${{ github.ref }}-${{ inputs.audio }}-${{ inputs.skip_microphone }}
   cancel-in-progress: true
 
 jobs:
@@ -111,6 +115,7 @@ jobs:
       - name: Use the app
         env:
           PROBE: ${{ inputs.probe && '1' || '' }}
+          SKIP_MICROPHONE: ${{ inputs.skip_microphone && '1' || '' }}
         run: |
           "$HOME/tools/bin/python" scripts/test-android.py riplet-x86_64.apk speech.wav result
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -71,21 +71,44 @@ def tap(*wanted, seconds=60):
     return text
 
 
-def speak(seconds=20):
-    def packets():
-        with wave.open(SPEECH) as sound:
-            kind = emulator.AudioFormat(samplingRate=sound.getframerate(), format=emulator.AudioFormat.AUD_FMT_S16)
-            while part := sound.readframes(sound.getframerate() // 50):
-                yield emulator.AudioPacket(format=kind, audio=part)
+class Voice(threading.Thread):
+    """One sound for the whole test: silence, and the sentence when asked. The microphone of the
+    emulator does not survive a sound that ends in the middle."""
 
-    with grpc.insecure_channel("localhost:8554") as channel:
-        try:
-            control.EmulatorControllerStub(channel).injectAudio(packets(), timeout=seconds)
-        except grpc.RpcError as error:
-            # Riplet stopped listening before the end, as in the short test of the microphone.
-            if error.code() != grpc.StatusCode.DEADLINE_EXCEEDED:
-                raise
-            print(f"Only a part was heard within {seconds} s")
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.asked, self.said = threading.Event(), threading.Event()
+
+    def packets(self):
+        with wave.open(SPEECH) as sound:
+            rate, sentence = sound.getframerate(), sound.readframes(sound.getnframes())
+        kind = emulator.AudioFormat(samplingRate=rate, format=emulator.AudioFormat.AUD_FMT_S16)
+        size = rate // 50 * 2
+        while True:
+            if self.asked.is_set():
+                self.asked.clear()
+                for start in range(0, len(sentence), size):
+                    yield emulator.AudioPacket(format=kind, audio=sentence[start:start + size])
+                self.said.set()
+            yield emulator.AudioPacket(format=kind, audio=bytes(size))
+
+    def run(self):
+        with grpc.insecure_channel("localhost:8554") as channel:
+            control.EmulatorControllerStub(channel).injectAudio(self.packets())
+
+    def speak(self):
+        self.said.clear()
+        self.asked.set()
+
+
+voice = Voice()
+
+
+def speak():
+    voice.speak()
+    if not voice.said.wait(30):
+        raise RuntimeError("Nobody listened to the microphone")
+    time.sleep(0.5)
 
 
 def program():
@@ -135,6 +158,7 @@ def main():
     adb("shell", "pm", "grant", APP, "android.permission.RECORD_AUDIO")
     camera = threading.Thread(target=film)
     camera.start()
+    voice.start()
     try:
         for attempt in range(5):
             adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
@@ -152,8 +176,8 @@ def main():
             tap("Start")
             tap("Skip")
             wait_for("Test")
+            voice.speak()
             tap("Test")
-            speak(4)
             print("Microphone:", wait_for("Continue", "Try again", seconds=30)[0])
             return
         close_and_reopen("1b-reopened")
@@ -180,16 +204,19 @@ def main():
         picture("4-ready")
         tap("Continue")
         wait_for("Test")
-        tap("Test")
-        voice = threading.Thread(target=speak, args=(4,))
-        voice.start()
-        time.sleep(1)
-        picture("5-microphone")
-        voice.join()
-        heard = wait_for("Continue", "Try again", seconds=20)[0]
-        picture("6-heard")
-        print("Microphone:", heard)
-        tap("Continue" if heard == "Continue" else "Skip")
+        if os.environ.get("SKIP_MICROPHONE"):
+            tap("Skip")
+        else:
+            # Riplet listens for three seconds only, so this is not the whole sentence.
+            voice.speak()
+            tap("Test")
+            picture("5-microphone")
+            heard = wait_for("Continue", "Try again", seconds=20)[0]
+            picture("6-heard")
+            print("Microphone:", heard)
+            if heard != "Continue":
+                raise RuntimeError("Riplet does not hear the microphone")
+            tap("Continue")
         wait_for("Turn on Riplet")
         picture("7-access")
         tap("Turn on Riplet")
@@ -222,7 +249,6 @@ def main():
             time.sleep(1)
             speak()
             picture(f"11-speaking-{turn}")
-            time.sleep(1)
             adb("shell", "input", "tap", *button)
             start = time.time()
             if turn == 1:
