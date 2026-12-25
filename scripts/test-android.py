@@ -77,7 +77,7 @@ def stays(before, what):
     print("Riplet goes on:", what)
 
 
-def close_and_reopen():
+def close_and_reopen(name, away=0):
     before = program()
     tasks = re.findall(rf"Task\{{\w+ #(\d+)[^}}\n]*{re.escape(APP)}", adb("shell", "dumpsys", "activity", "activities"))
     if not tasks:
@@ -86,11 +86,12 @@ def close_and_reopen():
     time.sleep(3)
     if APP in adb("shell", "dumpsys", "activity", "top"):
         raise RuntimeError("The window did not close")
+    time.sleep(away)
     stays(before, "window closed")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
     wait_for("Start", seconds=40)
     stays(before, "window opened again")
-    picture("1b-reopened")
+    picture(name)
 
 
 def change_keyboard():
@@ -123,7 +124,7 @@ def main():
                 adb("shell", "am", "force-stop", APP)
         time.sleep(1)
         picture("1-welcome")
-        close_and_reopen()
+        close_and_reopen("1b-reopened")
         tap("Start")
         wait_for("Download .*")
         picture("2-download")
@@ -131,6 +132,11 @@ def main():
         tap("Download .*")
         time.sleep(15)
         picture("3-downloading")
+        # The download goes on without the window.
+        if "app.riplet.android/.Working" not in adb("shell", "dumpsys", "activity", "services", APP):
+            raise RuntimeError("The download has no service")
+        close_and_reopen("3b-reopened", away=20)
+        tap("Start")
         # Right after the boot the network may not be there yet. People tap again, too.
         while wait_for("All set", "Cannot download.*", seconds=600)[0] != "All set":
             tries += 1
