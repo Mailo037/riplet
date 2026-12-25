@@ -9,6 +9,7 @@ import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
@@ -46,6 +47,16 @@ class MainActivity : TauriActivity() {
     private object Bars {
         @Volatile var now = "[0, 0]"
         @JavascriptInterface fun get() = now
+        /** The page says whether it is dark, so the clock and the battery stay readable on it. */
+        @JavascriptInterface fun dark(on: Boolean) {
+            val window = Host.window ?: return
+            window.runOnUiThread {
+                WindowCompat.getInsetsController(window.window, window.window.decorView).apply {
+                    isAppearanceLightStatusBars = !on
+                    isAppearanceLightNavigationBars = !on
+                }
+            }
+        }
     }
 
     override fun onDestroy() {

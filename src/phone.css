@@ -15,7 +15,7 @@
 [data-platform='android'] .sidebar > nav { flex: 4; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 [data-platform='android'] .sidebar > div:not(.nav-hover-pill) { flex: 1; min-width: 0; }
 [data-platform='android'] .nav-hover-pill { display: none; }
-[data-platform='android'] .sidebar .nav-link { height: 52px; flex-direction: column; justify-content: center; gap: 6px; padding: 0; font-size: 12px; }
+[data-platform='android'] .sidebar .nav-link { height: 52px; flex-direction: column; justify-content: center; gap: 6px; padding: 0; font-size: 11px; }
 [data-platform='android'] .sidebar .nav-link span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; opacity: 1; line-height: 1.2; }
 
 /* The five settings sections stay on one line. In long languages they scroll sideways. */
@@ -43,3 +43,26 @@
 [data-platform='android'] .onboarding-footer { bottom: calc(var(--below-safe) + var(--s3)); }
 [data-platform='android'] .stage-try textarea { width: 100%; height: 100%; }
 [data-platform='android'] .history-heading .badge { margin-right: auto; }
+
+/* A phone draws less at once. A mask over the whole page is drawn again with every bit of scrolling. */
+[data-platform='android'] .scroll { mask-image: none; scrollbar-width: none; }
+[data-platform='android'] .icon-in { animation-name: fade; }
+[data-platform='android'] .icon-out { animation-name: vanish; }
+@keyframes vanish { to { opacity: 0; } }
+
+/* Two lines say more about a dictation than one. */
+[data-platform='android'] .entry .row-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.35; }
+[data-platform='android'] .nature-hero .nature-card-actions { margin-right: calc(var(--s4) - 2 * var(--s5)); }
+[data-platform='android'] .nature-hero .nature-card-actions .button { flex: 1; height: 48px; }
+
+/* Insights stands still, because everything that moves there costs battery and frames. */
+[data-platform='android'] .insights :is(.tree-sway, .mist, .scene-birds, .fireflies i, .plant, .word-leaf, .lily-pad),
+[data-platform='android'] .pond::before, [data-platform='android'] .pond::after { animation: none; }
+[data-platform='android'] .word-leaf { transform: rotate(var(--turn)); }
+[data-platform='android'] .scene-birds { left: 72%; top: 128px; }
+[data-platform='android'] .pond::before, [data-platform='android'] .pond::after { opacity: .5; }
+[data-platform='android'] .forest { height: 372px; }
+[data-platform='android'] .forest-text { left: var(--s4); right: var(--s4); top: var(--s4); }
+[data-platform='android'] .forest-best { left: var(--s4); right: var(--s4); top: 92px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+[data-platform='android'] .scene-sun { top: 132px; }
+[data-platform='android'] .trees { inset: 144px var(--s4) 0; }

@@ -93,7 +93,7 @@ If the system blocks insertion, copy the result from History. If ordinary speech
 
 In **Settings → Privacy**, set separate time limits for text and audio. Shortening a limit can delete existing items immediately. Expiring a dictation removes its attached audio too. Turning off **Save audio** stops saving new successful recordings. Failed dictations still keep recovery audio until a successful retry or the audio limit. **Forever** disables that expiry limit. Cleanup runs on startup, when limits change and hourly while running.
 
-In **Settings → Models → Engines**, **Keep models loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes. **Always** also loads the models when Riplet starts and keeps them until you quit, so the first dictation does not wait either. Whisper models are not kept loaded. The text model stays loaded only on a supported GPU and up to 1.5 GB in size, which includes Qwen3.5 0.8B and 2B.
+In **Settings → Models → Engines**, **Keep models loaded** (Beta) can shorten repeat starts. It uses additional memory for 2, 5 or 10 idle minutes. **Always** also loads the models when Riplet starts and keeps them until you quit, so the first dictation does not wait either. Whisper models are not kept loaded. The text model stays loaded only on a supported GPU and up to 1.5 GB in size, which includes Qwen3.5 0.8B and 2B. On Android it stays loaded without a GPU too, and both models load as soon as the keyboard opens.
 
 Riplet speaks English, German, Spanish, French, Italian, Polish, Portuguese, Russian, Japanese and Chinese. It follows the system until you pick one under **Settings → General → App language**. This changes menus, buttons and messages, not the language you dictate in.
 

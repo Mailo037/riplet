@@ -44,7 +44,7 @@ Shared values live in `src/tokens.css`. Use the 4, 8, 12, 16, 24 and 32 px spaci
 Build pages from these. If something is missing, add a prop, not a copy.
 
 ## Drawn Insights
-Insights is drawn, not photographed. Every day is a tree, and streak, time of day, tidied words, frequent words and languages each have a small nature drawing. A drawing always shows a measured number and has its words beside it or in a tooltip. Shapes live in `src/ui/Nature.tsx`, colours for light and dark in `insights.css`. Orange marks today and the strongest value. Movement stays slow and uses only transform and opacity.
+Insights is drawn, not photographed. Every day is a tree, and streak, time of day, tidied words, frequent words and languages each have a small nature drawing. A drawing always shows a measured number and has its words beside it or in a tooltip. Shapes live in `src/ui/Nature.tsx`, colours for light and dark in `insights.css`. Orange marks today and the strongest value. Movement stays slow and uses only transform and opacity. On a phone the drawings stand still.
 
 ## Exceptions
 - The small bar is a real pill (22 px corners, round buttons). It is always dark, without an outline. A fill darker than most dark apps and a soft shadow make it visible. Live text is italic.

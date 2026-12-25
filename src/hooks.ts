@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { onPhone } from './platform';
+import { onPhone, tintBars } from './platform';
 import { t, translate, type Text, type Values } from './i18n';
 import {
   api, desktopAvailable, errorMessage, isCancelled, rawMessage,
@@ -403,6 +403,7 @@ export function readTheme(): Theme {
 export function applyTheme(theme = readTheme()) {
   const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  tintBars();
 }
 
 // Follows Windows and the choice made in another Riplet window.

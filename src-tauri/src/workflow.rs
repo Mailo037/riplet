@@ -102,6 +102,15 @@ pub(super) fn preload_text(
     inference::TextPreload::start(&text_settings(settings, task), prompt)
 }
 
+/// Loads the text model before a plain dictation starts.
+#[cfg(target_os = "android")]
+pub(crate) fn prepare_text(settings: &Settings) {
+    if !settings.fast_mode {
+        let prompt = task_prompt(&Task::Dictate, "hello", &[], "", settings);
+        inference::keep_ready(settings, Some(&prompt));
+    }
+}
+
 /// Better a clear answer than a text full of wrong words.
 fn check_language(settings: &Settings) -> Result<(), String> {
     let code = settings.language.as_str();

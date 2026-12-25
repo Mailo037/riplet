@@ -1378,7 +1378,7 @@ fn watch_engines(manager: &DictationManager) {
                 if settings.warm_minutes == storage::WARM_ALWAYS {
                     streaming::keep_ready(&settings);
                     if !settings.fast_mode {
-                        inference::keep_ready(&settings);
+                        inference::keep_ready(&settings, None);
                     }
                 }
             }

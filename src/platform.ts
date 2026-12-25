@@ -21,6 +21,12 @@ export function followBars() {
   app.ripletBars(JSON.parse(app.RipletBars?.get() ?? '[0, 0]') as number[]);
 }
 
+// Clock and battery of the phone are light on a dark page. The introduction is always dark.
+export function tintBars() {
+  const app = window as { RipletBars?: { dark?: (on: boolean) => void } };
+  app.RipletBars?.dark?.(document.documentElement.dataset.theme === 'dark' || !!document.querySelector('.onboarding'));
+}
+
 // Riplet stores shortcuts the way Windows writes them. Everything visible goes through here.
 const macKeys: Record<string, [sign: string, name: string]> = {
   Ctrl: ['⌃', 'control'], Alt: ['⌥', 'option'], Shift: ['⇧', 'shift'], Win: ['⌘', 'command'],

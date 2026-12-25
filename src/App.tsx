@@ -6,7 +6,7 @@ import { Onboarding } from './Onboarding';
 import { useSetup } from './Setup';
 import { api, desktopAvailable, errorMessage, isCancelled, type Review } from './ipc';
 import { phaseDetails } from './phase';
-import { commandKey, onPhone } from './platform';
+import { commandKey, onPhone, tintBars } from './platform';
 import { DictionaryPage } from './pages/Dictionary';
 import { HistoryPage } from './pages/History';
 import { HomePage } from './pages/Home';
@@ -144,6 +144,7 @@ export default function App() {
   const welcome = useWelcome(store);
   const sidebar = useRef<HTMLElement>(null);
   useSidebarHover(sidebar, welcome.open !== false);
+  useEffect(tintBars, [welcome.open]);
 
   useEffect(() => { try { localStorage.setItem(SIDEBAR_KEY, String(collapsed)); } catch { /* Storage may be unavailable. */ } }, [collapsed]);
   useEffect(() => {

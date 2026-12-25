@@ -3,7 +3,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -239,6 +239,8 @@ const PRELOAD_MAX_BYTES: u64 = 1_500_000_000;
 
 static TEXT_GENERATION: AtomicU64 = AtomicU64::new(0);
 static WARM_TEXT: Mutex<Option<(LlamaServer, Instant)>> = Mutex::new(None);
+/// Held while `keep_ready` loads the engine, so a dictation waits for it and never starts a second.
+static PREPARING: Mutex<()> = Mutex::new(());
 
 /// Stop the idle text server before a model or runtime is replaced.
 pub fn release_warm_text() {
@@ -260,9 +262,11 @@ pub fn expire_warm_text() {
     }
 }
 
-/// Starts the text engine before it is needed, for **Keep models loaded → Always**.
-pub fn keep_ready(settings: &Settings) {
+/// Starts the text engine before it is needed: for **Keep models loaded → Always**, and when the
+/// keyboard of a phone opens. With a `prompt` it also reads the instructions in advance.
+pub fn keep_ready(settings: &Settings, prompt: Option<&str>) {
     static TRIED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+    let Ok(_preparing) = PREPARING.lock() else { return };
     let running = WARM_TEXT.lock().is_ok_and(|mut slot| {
         slot.as_mut()
             .is_some_and(|(server, _)| matches!(server.server.0.try_wait(), Ok(None)))
@@ -271,11 +275,18 @@ pub fn keep_ready(settings: &Settings) {
     let Ok(mut tried) = TRIED.lock() else { return };
     let recent = tried
         .is_some_and(|(at, time)| at == generation && time.elapsed() < Duration::from_secs(60));
-    if running || recent || !can_preload(settings) {
+    if running || recent || !fits_beside_speech(settings) {
         return;
     }
     *tried = Some((generation, Instant::now()));
-    match LlamaServer::acquire(settings, &AtomicBool::new(false)) {
+    let cancelled = AtomicBool::new(false);
+    let ready = LlamaServer::take_or_start(settings, &cancelled).and_then(|mut server| {
+        if let Some(prompt) = prompt {
+            server.prime(prompt, &cancelled)?;
+        }
+        Ok(server)
+    });
+    match ready {
         Ok(server) => server.release(settings.warm_minutes),
         Err(error) => eprintln!("Could not prepare the text engine: {error}"),
     }
@@ -286,11 +297,17 @@ fn text_engine(settings: &Settings) -> crate::model_config::Engine {
     engine(&binary.to_string_lossy(), "text")
 }
 
-/// Only small models on a GPU load next to the speech model. On a CPU both
-/// engines would fight for the same cores while the user is still speaking.
+/// Only small models on a GPU load while the user is still speaking. On a CPU both
+/// engines would fight for the same cores.
 fn can_preload(settings: &Settings) -> bool {
+    text_engine(settings).device.is_some() && fits_beside_speech(settings)
+}
+
+/// Small models may stay loaded next to the speech model. A phone has no GPU engine, but loading
+/// the model again for every dictation takes it several seconds.
+fn fits_beside_speech(settings: &Settings) -> bool {
     !settings.text_server.on
-        && text_engine(settings).device.is_some()
+        && (platform::PHONE || text_engine(settings).device.is_some())
         && settings
             .text_model_path
             .as_deref()
@@ -369,6 +386,16 @@ impl Drop for TextPreload {
 impl LlamaServer {
     /// Reuse the idle server when it still runs the selected model.
     pub fn acquire(settings: &Settings, cancelled: &AtomicBool) -> Result<Self, String> {
+        while matches!(PREPARING.try_lock(), Err(TryLockError::WouldBlock)) {
+            if cancelled.load(Ordering::Acquire) {
+                return Err("Cancelled".into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Self::take_or_start(settings, cancelled)
+    }
+
+    fn take_or_start(settings: &Settings, cancelled: &AtomicBool) -> Result<Self, String> {
         let idle = WARM_TEXT.lock().ok().and_then(|mut slot| slot.take());
         if let Some((mut server, expires)) = idle {
             if settings.warm_minutes > 0
@@ -421,6 +448,10 @@ impl LlamaServer {
             // One local request at a time. The first request doubles as the warm-up.
             command.args(["--no-webui", "--no-warmup"]);
         }
+        if platform::PHONE {
+            // On its own the engine takes every core, and then the fast ones wait for the slow ones.
+            command.args(["--threads", "4"]);
+        }
         command
             .args([
                 "--host",
@@ -450,7 +481,7 @@ impl LlamaServer {
             model: model.to_owned(),
             binary: runtime.path,
             generation,
-            can_stay_warm: can_preload(settings),
+            can_stay_warm: fits_beside_speech(settings),
         })
     }
 

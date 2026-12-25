@@ -1,11 +1,12 @@
 //! Riplet as an Android keyboard. It takes the place of the small bar and works without any window.
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{atomic::Ordering, Arc, OnceLock};
 
 use serde_json::{json, Value};
 use tauri::Emitter;
 
 use super::{host, Action};
+use crate::phase::Phase;
 use crate::shell::Shell;
 use crate::{streaming, words, DictationManager};
 
@@ -46,6 +47,16 @@ fn manager() -> Result<Arc<DictationManager>, String> {
     DictationManager::shared(&Keyboard.data_directory()?)
 }
 
+fn idle(manager: &DictationManager) -> bool {
+    !manager.worker_running.load(Ordering::Acquire)
+        && manager.snapshot.lock().is_ok_and(|snapshot| {
+            matches!(
+                snapshot.phase,
+                Phase::Idle | Phase::Completed | Phase::Cancelled | Phase::Error
+            )
+        })
+}
+
 fn answer(command: &str, target: isize) -> Result<Value, String> {
     let manager = manager()?;
     let settings = || manager.storage.get_settings();
@@ -56,11 +67,15 @@ fn answer(command: &str, target: isize) -> Result<Value, String> {
             let snapshot = manager.snapshot.lock().map_err(|e| e.to_string())?.clone();
             return serde_json::to_value(snapshot).map_err(|e| e.to_string());
         }
-        // Loads the speech engine while the keyboard slides up.
+        // Loads both engines while the keyboard slides up, speech first.
         "prepare" => {
             let settings = settings()?;
-            if settings.warm_minutes > 0 {
+            // A dictation that still runs has the engines, and they would start a second time.
+            if settings.warm_minutes > 0 && idle(&manager) {
                 streaming::keep_ready(&settings);
+                if idle(&manager) {
+                    crate::workflow::prepare_text(&settings);
+                }
             }
         }
         "toggle_dictation_here" => manager.toggle(&Keyboard, target)?,
