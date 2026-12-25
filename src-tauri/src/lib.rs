@@ -1869,7 +1869,7 @@ pub fn run() {
             #[cfg(target_os = "android")]
             platform::update::newer_version,
             #[cfg(target_os = "android")]
-            platform::update::download_version,
+            platform::update::install_version,
             restart_app,
             get_permissions,
             ask_permission,

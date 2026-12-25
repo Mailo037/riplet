@@ -38,7 +38,7 @@ This version is in beta and was not yet tried with a real microphone. You need a
 
 On a phone Riplet is a keyboard. The introduction opens the right settings for you: turn on **Riplet**, then choose it. After that, tap the orange button in any app and speak. Tap again when you are done. The key on the left goes back to your other keyboard.
 
-New versions: **Settings → General → Check for updates** opens the download. Your history and models stay.
+New versions: **Settings → General → Check for updates**, then **Install**. Riplet downloads and installs them itself. The first time Android asks whether Riplet may install apps. Your history and models stay.
 
 ## Set up
 

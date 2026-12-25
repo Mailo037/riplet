@@ -156,14 +156,16 @@ export const errorMessage = (error: unknown) => translate(rawMessage(error));
 export const isCancelled = (error: unknown) => /cancel/i.test(rawMessage(error));
 
 export const api = {
-  // Android installs an app itself, so there Riplet only opens the download.
+  // On Android Riplet downloads the new app itself and hands it to the installer of the phone.
   checkForUpdates: () => (onPhone ? invoke<{ version: string } | null>('newer_version') : check({ timeout: 20000 })),
-  // On Windows the installer closes Riplet, so the last step only runs elsewhere.
+  // On Windows and Android the installer closes Riplet, so the last step only runs elsewhere.
   installUpdate: async (update: Update | { version: string }) => {
-    if (!('downloadAndInstall' in update)) return invoke<void>('download_version', update);
+    if (!('downloadAndInstall' in update)) return invoke<void>('install_version', update);
     await update.downloadAndInstall(undefined, { timeout: 300000 });
     await invoke<void>('restart_app');
   },
+  onUpdateProgress: (callback: (percent: number) => void): Promise<UnlistenFn> =>
+    listen<number>('update-progress', (event) => callback(event.payload)),
   minimizeWindow: () => getCurrentWindow().minimize(),
   closeWindow: () => getCurrentWindow().close(),
   openMain: () => invoke<void>('open_main'),

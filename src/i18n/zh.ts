@@ -669,7 +669,9 @@ export default {
   'The text field is gone. Your text is in Riplet.': '文本框已关闭。你的文字在 Riplet 里。',
   'This phone is too old for Riplet.': '这部手机太旧，无法使用 Riplet。',
   'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet 无法使用麦克风。请在手机设置中允许。',
-  'Version {version} is ready to download.': '版本 {version} 可以下载了。',
+  'Version {version} is ready. Riplet closes briefly to install it.': '版本 {version} 已就绪。安装时 Riplet 会短暂关闭。',
+  'Downloading the update… {percent}%': '正在下载更新… {percent}%',
+  'Installing the update…': '正在安装更新…',
 } satisfies Texts;
 
 export const sayings: Sayings = {

@@ -504,6 +504,14 @@ export function useAppUpdate() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<[Text, Values?]>(['Check GitHub for a new version.']);
 
+  const found = (version: string): [Text, Values] => [onPhone ? 'Version {version} is ready. Riplet closes briefly to install it.' : 'Version {version} is ready. Riplet will restart.', { version }];
+  useEffect(() => {
+    if (!desktopAvailable || !onPhone) return;
+    const subscription = api.onUpdateProgress((percent) => setMessage(percent < 100 ? ['Downloading the update… {percent}%', { percent }] : ['Installing the update…']));
+    void subscription.catch(() => { /* The update works without its progress. */ });
+    return () => { void subscription.then((stop) => stop()).catch(() => {}); };
+  }, []);
+
   async function run() {
     if (busy || !desktopAvailable) return;
     setBusy(true);
@@ -515,10 +523,11 @@ export function useAppUpdate() {
         setMessage(['Checking for updates…']);
         const next = await api.checkForUpdates();
         setUpdate(next);
-        setMessage(next ? [onPhone ? 'Version {version} is ready to download.' : 'Version {version} is ready. Riplet will restart.', { version: next.version }] : ['Riplet is up to date.']);
+        setMessage(next ? found(next.version) : ['Riplet is up to date.']);
       }
-    } catch {
-      setMessage([update ? 'Could not install the update. Try again.' : 'Could not check for updates. Check your connection and try again.']);
+    } catch (cause) {
+      if (update && isCancelled(cause)) setMessage(found(update.version));
+      else setMessage([update ? 'Could not install the update. Try again.' : 'Could not check for updates. Check your connection and try again.']);
     } finally {
       setBusy(false);
     }

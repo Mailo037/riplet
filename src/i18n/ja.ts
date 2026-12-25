@@ -668,7 +668,9 @@ export default {
   'The text field is gone. Your text is in Riplet.': '入力欄がなくなりました。テキストは Riplet にあります。',
   'This phone is too old for Riplet.': 'このスマホは古すぎて Riplet を使えません。',
   'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet はマイクを使えません。スマホの設定で許可してください。',
-  'Version {version} is ready to download.': 'バージョン {version} をダウンロードできます。',
+  'Version {version} is ready. Riplet closes briefly to install it.': 'バージョン {version} の準備ができました。インストールのため Riplet は一度閉じます。',
+  'Downloading the update… {percent}%': '更新をダウンロード中… {percent}%',
+  'Installing the update…': '更新をインストール中…',
 } satisfies Texts;
 
 export const sayings: Sayings = {

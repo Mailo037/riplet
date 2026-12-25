@@ -669,7 +669,9 @@ export default {
   'The text field is gone. Your text is in Riplet.': 'Pole tekstowe zniknęło. Twój tekst jest w Riplet.',
   'This phone is too old for Riplet.': 'Ten telefon jest za stary na Riplet.',
   'Riplet may not use the microphone. Allow it in the settings of your phone.': 'Riplet nie może używać mikrofonu. Zezwól na to w ustawieniach telefonu.',
-  'Version {version} is ready to download.': 'Wersja {version} jest gotowa do pobrania.',
+  'Version {version} is ready. Riplet closes briefly to install it.': 'Wersja {version} jest gotowa. Riplet zamknie się na chwilę, żeby ją zainstalować.',
+  'Downloading the update… {percent}%': 'Pobieranie aktualizacji… {percent}%',
+  'Installing the update…': 'Instalowanie aktualizacji…',
 } satisfies Texts;
 
 export const sayings: Sayings = {

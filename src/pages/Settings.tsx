@@ -419,7 +419,7 @@ export function SettingsPage({ appUpdate, canInstall, section: requestedSection,
       <div className="stack">
         <Setting title={'Riplet ' + version} detail={<span role="status">{appUpdate.message}</span>}>
           <Button disabled={!desktopAvailable || appUpdate.busy || (appUpdate.available && !canInstall)} onClick={appUpdate.run}>
-            {appUpdate.available ? onPhone ? t('Download') : t('Install and restart') : t('Check for updates')}
+            {appUpdate.available ? onPhone ? t('Install') : t('Install and restart') : t('Check for updates')}
           </Button>
         </Setting>
       </div>

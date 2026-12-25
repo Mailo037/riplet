@@ -67,10 +67,8 @@ object Host {
         return null
     }
 
-    @JvmStatic fun open(address: String): String? {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return null
-    }
+    /** Returns "installed", "cancelled" or what went wrong. */
+    @JvmStatic fun installUpdate(file: String): String = Updates.install(context, File(file))
 
     @JvmStatic fun language(): String = context.resources.configuration.locales[0].toLanguageTag()
 
