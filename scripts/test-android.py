@@ -71,7 +71,7 @@ def tap(*wanted, seconds=60):
     return text
 
 
-def speak():
+def speak(seconds=20):
     def packets():
         with wave.open(SPEECH) as sound:
             kind = emulator.AudioFormat(samplingRate=sound.getframerate(), format=emulator.AudioFormat.AUD_FMT_S16)
@@ -79,7 +79,13 @@ def speak():
                 yield emulator.AudioPacket(format=kind, audio=part)
 
     with grpc.insecure_channel("localhost:8554") as channel:
-        control.EmulatorControllerStub(channel).injectAudio(packets(), timeout=60)
+        try:
+            control.EmulatorControllerStub(channel).injectAudio(packets(), timeout=seconds)
+        except grpc.RpcError as error:
+            # Riplet stopped listening before the end, as in the short test of the microphone.
+            if error.code() != grpc.StatusCode.DEADLINE_EXCEEDED:
+                raise
+            print(f"Only a part was heard within {seconds} s")
 
 
 def program():
@@ -147,7 +153,7 @@ def main():
             tap("Skip")
             wait_for("Test")
             tap("Test")
-            speak()
+            speak(4)
             print("Microphone:", wait_for("Continue", "Try again", seconds=30)[0])
             return
         close_and_reopen("1b-reopened")
@@ -175,7 +181,7 @@ def main():
         tap("Continue")
         wait_for("Test")
         tap("Test")
-        voice = threading.Thread(target=speak)
+        voice = threading.Thread(target=speak, args=(4,))
         voice.start()
         time.sleep(1)
         picture("5-microphone")
