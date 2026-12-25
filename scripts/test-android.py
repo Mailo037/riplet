@@ -2,14 +2,22 @@
 dictation. Leaves pictures, a video and the texts in a folder.
 
 Usage: python3 scripts/test-android.py <app.apk> <speech.wav> <output folder>
-The microphone of the emulator has to hear the sound output "voice", see .github/workflows/android.yml.
+The sound goes straight into the microphone of the emulator, see .github/workflows/android.yml.
+With PROBE=1 only the microphone is tested.
 """
+import os
 import re
 import subprocess
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
+
+import grpc
+
+import emulator_controller_pb2 as emulator
+import emulator_controller_pb2_grpc as control
 
 APK, SPEECH, OUT = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 APP = "app.riplet.android"
@@ -64,7 +72,14 @@ def tap(*wanted, seconds=60):
 
 
 def speak():
-    subprocess.run(["paplay", "--device=voice", SPEECH], check=True)
+    def packets():
+        with wave.open(SPEECH) as sound:
+            kind = emulator.AudioFormat(samplingRate=sound.getframerate(), format=emulator.AudioFormat.AUD_FMT_S16)
+            while part := sound.readframes(sound.getframerate() // 50):
+                yield emulator.AudioPacket(format=kind, audio=part)
+
+    with grpc.insecure_channel("localhost:8554") as channel:
+        control.EmulatorControllerStub(channel).injectAudio(packets(), timeout=60)
 
 
 def program():
@@ -83,8 +98,11 @@ def close_and_reopen(name, away=0):
     if not tasks:
         raise RuntimeError("The window of Riplet is not in the list")
     adb("shell", "am", "stack", "remove", tasks[0])
-    time.sleep(3)
-    if APP in adb("shell", "dumpsys", "activity", "top"):
+    for _ in range(20):
+        time.sleep(1)
+        if f"{APP}/.MainActivity" not in adb("shell", "dumpsys", "activity", "activities"):
+            break
+    else:
         raise RuntimeError("The window did not close")
     time.sleep(away)
     stays(before, "window closed")
@@ -124,6 +142,14 @@ def main():
                 adb("shell", "am", "force-stop", APP)
         time.sleep(1)
         picture("1-welcome")
+        if os.environ.get("PROBE"):
+            tap("Start")
+            tap("Skip")
+            wait_for("Test")
+            tap("Test")
+            speak()
+            print("Microphone:", wait_for("Continue", "Try again", seconds=30)[0])
+            return
         close_and_reopen("1b-reopened")
         tap("Start")
         wait_for("Download .*")
@@ -148,9 +174,9 @@ def main():
         picture("4-ready")
         tap("Continue")
         wait_for("Test")
+        tap("Test")
         voice = threading.Thread(target=speak)
         voice.start()
-        tap("Test")
         time.sleep(1)
         picture("5-microphone")
         voice.join()

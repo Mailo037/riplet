@@ -2,17 +2,30 @@ name: Android
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      from_run:
+        description: Use the apps of this run instead of building them again
+        default: ''
+      audio:
+        description: Sound of the emulator
+        default: pulse
+      probe:
+        description: Only test the microphone
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}-${{ inputs.audio }}
   cancel-in-progress: true
 
 jobs:
   # For phones, and for the emulator below. Both are signed for tests only.
   build:
+    if: inputs.from_run == ''
     strategy:
       matrix:
         abi: [arm64-v8a, x86_64]
@@ -53,6 +66,7 @@ jobs:
   # Goes through the introduction and dictates into a text field, with real models.
   emulator:
     needs: build
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -62,31 +76,43 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: riplet-android-x86_64
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Start the emulator
+        env:
+          AUDIO: ${{ inputs.audio || 'pulse' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng pulseaudio pulseaudio-utils xvfb libxkbcommon-x11-0 libxcb-cursor0 > /dev/null
           espeak-ng -v en-us -s 145 -w speech.wav 'Hello Anna. I will be about ten minutes late today. Please order me a coffee.'
-          # The microphone of the emulator hears what is played on "voice", but not its own sounds.
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=voice
-          pactl load-module module-null-sink sink_name=speaker
-          pactl set-default-sink speaker && pactl set-default-source voice.monitor
+          case "$AUDIO" in
+            pulse)
+              pulseaudio --start --exit-idle-time=-1
+              pactl load-module module-null-sink sink_name=speaker
+              pactl set-default-sink speaker && pactl set-default-source speaker.monitor
+              sound=(); export QEMU_AUDIO_DRV=pa ;;
+            none) sound=(); export QEMU_AUDIO_DRV=none ;;
+            off) sound=(-audio none) ;;
+          esac
           tools=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)
           "$tools/sdkmanager" --install emulator platform-tools 'system-images;android-35;google_apis;x86_64' > /dev/null
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name phone --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
           echo 'disk.dataPartition.size=8G' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          python3 -m venv "$HOME/tools" && "$HOME/tools/bin/pip" install -q grpcio grpcio-tools
+          "$HOME/tools/bin/python" -m grpc_tools.protoc -I "$ANDROID_HOME/emulator/lib" --python_out=scripts --grpc_python_out=scripts emulator_controller.proto
           # Without a window the emulator has no sound, so it gets a virtual screen.
-          QEMU_AUDIO_DRV=pa nohup xvfb-run -a "$ANDROID_HOME/emulator/emulator" -avd phone -allow-host-audio -no-boot-anim -no-snapshot \
+          nohup xvfb-run -a "$ANDROID_HOME/emulator/emulator" -avd phone -grpc 8554 "${sound[@]}" -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 6144 -cores 4 > emulator.log 2>&1 &
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done; sleep 20'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Use the app
+        env:
+          PROBE: ${{ inputs.probe && '1' || '' }}
         run: |
-          python3 scripts/test-android.py riplet-x86_64.apk speech.wav result
+          "$HOME/tools/bin/python" scripts/test-android.py riplet-x86_64.apk speech.wav result
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
