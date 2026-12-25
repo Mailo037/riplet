@@ -160,12 +160,23 @@ def change_keyboard():
 def open_recording():
     """The real engines turn a file into text. It needs no microphone."""
     adb("push", SPEECH, "/sdcard/Download/speech.wav")
-    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/speech.wav")
+    # Android only shows files that it has read once.
+    print(adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", check=False).strip())
     tap("History")
     tap("Import audio")
     time.sleep(3)
     picture("12-files")
-    tap("speech.*")
+    # The list of recent files can stay empty. The folders always work.
+    for way in ([], ["Show roots", "Downloads"], ["Show roots", "Audio"], ["Show roots", "(?i).*(sdk|gphone|android sdk).*", "Download"]):
+        try:
+            for step in way:
+                tap(step, seconds=8)
+            tap("speech.*", seconds=8)
+            break
+        except RuntimeError as error:
+            print("Not found:", way, error)
+    else:
+        raise RuntimeError("Android does not show the sound file")
     start = time.time()
     text = wait_for("(?i).*coffee.*", seconds=240)[0]
     print(f"Recording: text after {time.time() - start:.1f} s: {text}")
