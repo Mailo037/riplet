@@ -13,8 +13,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import android.webkit.MimeTypeMap
 import java.io.File
 import java.util.concurrent.FutureTask
 import java.util.concurrent.LinkedBlockingQueue
@@ -105,10 +107,15 @@ object Host {
         return null
     }
 
-    /** Returns a copy of the chosen file, because Rust cannot read the original. */
+    /** Returns a copy of the chosen file, because Rust cannot read the original. Rust needs its ending. */
     @JvmStatic fun pickAudio(): String? {
         val file = Uri.parse(waitFor { it.pickAudio() } ?: return null)
-        val copy = File(context.cacheDir, "import")
+        val name = context.contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+        val ending = name.substringAfterLast('.', "").ifEmpty {
+            MimeTypeMap.getSingleton().getExtensionFromMimeType(context.contentResolver.getType(file)).orEmpty()
+        }
+        val copy = File(context.cacheDir, "import." + ending.filter { it.isLetterOrDigit() })
         context.contentResolver.openInputStream(file)?.use { from -> copy.outputStream().use { from.copyTo(it) } } ?: return null
         return copy.path
     }
