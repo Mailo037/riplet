@@ -67,6 +67,43 @@ def speak():
     subprocess.run(["paplay", "--device=voice", SPEECH], check=True)
 
 
+def program():
+    return adb("shell", "pidof", APP, check=False).strip()
+
+
+def stays(before, what):
+    if not before or program() != before:
+        raise RuntimeError(f"Riplet ended: {what}")
+    print("Riplet goes on:", what)
+
+
+def close_and_reopen():
+    before = program()
+    tasks = re.findall(rf"Task\{{\w+ #(\d+)[^}}\n]*{re.escape(APP)}", adb("shell", "dumpsys", "activity", "activities"))
+    if not tasks:
+        raise RuntimeError("The window of Riplet is not in the list")
+    adb("shell", "am", "stack", "remove", tasks[0])
+    time.sleep(3)
+    if APP in adb("shell", "dumpsys", "activity", "top"):
+        raise RuntimeError("The window did not close")
+    stays(before, "window closed")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    wait_for("Start", seconds=40)
+    stays(before, "window opened again")
+    picture("1b-reopened")
+
+
+def change_keyboard():
+    before = program()
+    other = next(name for name in adb("shell", "ime", "list", "-s", "-a").split() if "inputmethod.latin" in name)
+    adb("shell", "ime", "set", other)
+    time.sleep(3)
+    adb("shell", "ime", "set", f"{APP}/.Keyboard")
+    time.sleep(4)
+    stays(before, "keyboard changed")
+    picture("10b-keyboard-again")
+
+
 def main():
     global recording
     adb("install", "-r", APK)
@@ -86,6 +123,7 @@ def main():
                 adb("shell", "am", "force-stop", APP)
         time.sleep(1)
         picture("1-welcome")
+        close_and_reopen()
         tap("Start")
         wait_for("Download .*")
         picture("2-download")
@@ -136,6 +174,7 @@ def main():
             adb("shell", "input", "tap", str((left + right) // 2), str(bottom + int(90 * density)))
         time.sleep(4)
         picture("10-keyboard")
+        change_keyboard()
         # The keyboard is a window of its own, so the big button is found by its place.
         bars = [int(n) for n in re.findall(r"type=navigationBars frame=\[\d+,(\d+)\]", adb("shell", "dumpsys", "window"))]
         bottom = min([bar for bar in bars if bar > height // 2] or [height])

@@ -36,6 +36,7 @@ object Host {
 
     @JvmStatic external fun start(context: Context, data: String, engines: String, cache: String)
     @JvmStatic external fun beforeWindow()
+    @JvmStatic external fun reopen()
     @JvmStatic external fun invoke(command: String, target: Int): String
     @JvmStatic external fun asset(path: String): ByteArray?
 

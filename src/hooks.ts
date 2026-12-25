@@ -283,8 +283,9 @@ export function useModelDownloads() {
     return run(savePair ? 'pair' : 'engines', async () => {
       const paths = await api.installRuntimes(cpuOnly, !!savePair);
       if (savePair) {
-        if (!paths) throw new Error('Setup did not return both models.');
-        await savePair('speech_model_path', paths[0], { text_model_path: paths[1] });
+        if (!paths) throw new Error('Setup did not return its models.');
+        const [speech, text] = paths;
+        await savePair('speech_model_path', speech, text ? { text_model_path: text } : {});
       }
     });
   }

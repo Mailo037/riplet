@@ -52,7 +52,8 @@ impl Default for Preferences {
             overlay_dock: "bottom".into(),
             shortcut_mode: "hybrid".into(),
             paste_method: "direct".into(),
-            fast_mode: false,
+            // On a phone the cleanup takes far longer than speaking.
+            fast_mode: crate::platform::PHONE,
             autostart: false,
             duck_audio: false,
             sounds: true,
@@ -304,6 +305,18 @@ impl Storage {
                  PRAGMA user_version = 1;
                  COMMIT;"
             ).map_err(|e| e.to_string())?;
+        }
+        // The first versions for phones cleaned up every text. A later choice stays.
+        if crate::platform::PHONE {
+            connection
+                .execute_batch(
+                    "BEGIN;
+                     UPDATE settings SET preferences = json_set(preferences, '$.fast_mode', json('true'))
+                     WHERE (SELECT user_version FROM pragma_user_version) < 2;
+                     PRAGMA user_version = 2;
+                     COMMIT;",
+                )
+                .map_err(|e| e.to_string())?;
         }
         let has_overlay_column = connection
             .prepare("SELECT 1 FROM pragma_table_info('settings') WHERE name = 'overlay_over_fullscreen'")

@@ -4,6 +4,7 @@ import { formatBytes } from './format';
 import type { ModelDownloads, SettingsStore } from './hooks';
 import { t } from './i18n';
 import { api, desktopAvailable, errorMessage, type ModelOption } from './ipc';
+import { onPhone } from './platform';
 import { Button, Reveal } from './ui/base';
 import { useLayers } from './ui/layers';
 
@@ -26,11 +27,14 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
     return () => { current = false; };
   }, [completedVersion]);
 
-  const pair = models.filter((model) => model.recommended);
+  // A phone in Fast mode only needs the speech model.
+  const alone = onPhone && !!settings?.fast_mode;
+  const pair = models.filter((model) => model.recommended && !(alone && model.kind === 'text'));
+  const complete = pair.length === (alone ? 1 : 2);
   const enginesReady = Boolean(engines?.speech.available && engines.text.available);
   const custom = !!settings && (!/^nemo-speech(\.exe)?$/.test(settings.asr_binary) || !/^llama-(server|cli)(\.exe)?$/.test(settings.llama_binary));
   const selected = (model: ModelOption) => settings?.[model.kind === 'speech' ? 'speech_model_path' : 'text_model_path'] === model.path;
-  const inUse = enginesReady && pair.length === 2 && pair.every((model) => selected(model) && model.installed && ready?.[model.kind as 'speech' | 'text']);
+  const inUse = enginesReady && complete && pair.every((model) => selected(model) && model.installed && ready?.[model.kind as 'speech' | 'text']);
   // A server does the work of the local engine and model.
   const works = (kind: 'speech' | 'text') => !!ready?.[kind] && (!!settings?.[`${kind}_server`].on || !!engines?.[kind].available);
   const usable = works('speech') && (!!settings?.fast_mode || works('text'));
@@ -67,8 +71,8 @@ export function useSetup(store: SettingsStore, downloads: ModelDownloads) {
   }
 
   return {
-    models, pair, stage, canDictate, percent, status, remaining, enginesReady, custom, inUse, error, start,
-    canStart: stage === 'needed' && active === null && downloads.listening && pair.length === 2 && (!custom || enginesReady),
+    models, pair, complete, stage, canDictate, percent, status, remaining, enginesReady, custom, inUse, error, start,
+    canStart: stage === 'needed' && active === null && downloads.listening && complete && (!custom || enginesReady),
     canUseCpu: stage === 'needed' && !enginesReady && !custom && /engine setup failed/i.test(downloads.cause ?? ''),
   } as const;
 }
@@ -97,7 +101,7 @@ export function SetupProgress({ setup, downloads }: { setup: Setup; downloads: M
 // One card for the whole job, so the offer and its download never stand below each other.
 export function SetupCard({ setup, downloads, photo }: { setup: Setup; downloads: ModelDownloads; photo: boolean }) {
   const running = setup.stage === 'running';
-  const open = running || (setup.stage === 'needed' && setup.pair.length === 2 && downloads.active === null);
+  const open = running || (setup.stage === 'needed' && setup.complete && downloads.active === null);
   return <Reveal open={open}>
     <section className={photo ? 'nature-card setup-card' : 'tile setup-card'} aria-label={t('Recommended setup')}>
       {photo && <>

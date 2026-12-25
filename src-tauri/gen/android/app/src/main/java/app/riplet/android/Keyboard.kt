@@ -11,6 +11,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -39,10 +40,17 @@ class Keyboard : InputMethodService() {
     }
 
     override fun onDestroy() {
+        // This still closes the text field, which needs everything below.
+        super.onDestroy()
         if (current === this) current = null
         page?.destroy()
+        page = null
         work.shutdown()
-        super.onDestroy()
+    }
+
+    /** The page can ask once more while the keyboard ends. */
+    private fun ask(command: String, target: Int = 0, done: (String) -> Unit = {}) {
+        runCatching { work.execute { done(Host.invoke(command, target)) } }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -77,14 +85,14 @@ class Keyboard : InputMethodService() {
         super.onStartInputView(info, restarting)
         if (!restarting) field += 1
         send("keyboard-field", describe(info))
-        work.execute { Host.invoke("prepare", 0) }
+        ask("prepare")
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         field += 1
         // What was said so far goes to the history.
-        work.execute { Host.invoke("finish_dictation", 0) }
+        ask("finish_dictation")
     }
 
     fun send(event: String, payload: String) {
@@ -113,10 +121,8 @@ class Keyboard : InputMethodService() {
         /** Rust answers. The answer goes back to the page under the same number. */
         @JavascriptInterface
         fun invoke(id: Int, command: String) {
-            val target = field
-            work.execute {
-                val answer = Host.invoke(command, target)
-                page?.post { page?.evaluateJavascript("window.ripletKeyboard.answer($id, $answer)", null) }
+            ask(command, field) { answer ->
+                page?.post { page?.evaluateJavascript("window.ripletKeyboard?.answer($id, $answer)", null) }
             }
         }
 
@@ -148,6 +154,12 @@ class Keyboard : InputMethodService() {
 
         override fun onPageFinished(view: WebView, url: String) {
             view.alpha = 1f
+        }
+
+        /** Android ends the page when memory runs out. Without this answer it would end all of Riplet. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            current?.run { if (page === view) setInputView(onCreateInputView()) else view.destroy() } ?: view.destroy()
+            return true
         }
     }
 

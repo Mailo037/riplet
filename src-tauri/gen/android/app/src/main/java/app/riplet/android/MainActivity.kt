@@ -18,10 +18,12 @@ class MainActivity : TauriActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
+        val again = !first
         if (first) Host.beforeWindow()
         first = false
         super.onCreate(savedInstanceState)
         Host.window = this
+        if (again) Host.reopen()
         // The page draws behind the bars of the system, but not behind a keyboard.
         val content = findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->

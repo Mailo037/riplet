@@ -58,7 +58,7 @@ Your words appear after you stop. Long recordings are sent in pieces while you s
 | Action | How to use it |
 | --- | --- |
 | Paste last dictation | Place the cursor where the text belongs and press **Ctrl+Alt+Shift+V**. |
-| Fast mode | Dictate with just the speech model. You can clean up the text in History later with a text model. |
+| Fast mode | Dictate with just the speech model. You can clean up the text in History later with a text model. On Android this is on from the start, because the cleanup takes a phone too long. |
 | Insert text | Choose direct typing or a temporary clipboard paste. Clipboard paste requires empty or plain-text contents. Riplet tries to restore those contents unless you copied something else. **Paste and keep** leaves your text there, so you can paste it again. |
 | App styles · Beta | Enter an executable name such as `outlook.exe`. Default, Formal and Chat use the text model even in Fast mode. Verbatim skips cleanup. |
 | Translation · Beta | Speak any supported language and choose English or German for the result. Press **Ctrl+Alt+Shift+T** to start and again to finish. Check names, numbers and meaning before inserting. Ordinary dictation keeps the spoken language. |

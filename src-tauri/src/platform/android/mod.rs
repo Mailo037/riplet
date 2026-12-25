@@ -60,6 +60,21 @@ pub fn prepare_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     let _ = keyboard::APP.set(window.app_handle().clone());
     Ok(())
 }
+/// Android closed the window and the person opens Riplet again, while the keyboard kept it running.
+fn reopen() {
+    let Some(app) = keyboard::APP.get() else { return };
+    // The old window can still be on its way out. If it stays, Android only drew it anew.
+    for _ in 0..300 {
+        if app.get_webview_window("main").is_none() {
+            let config = app.config().app.windows.iter().find(|config| config.label == "main");
+            if let Some(Err(error)) = config.map(|config| crate::create_window(app, config)) {
+                eprintln!("Could not open the window: {error}");
+            }
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
 pub fn set_webview_suspended(_: &tauri::WebviewWindow, _: bool) {}
 pub fn window_handle(_: &tauri::WebviewWindow) -> Option<isize> {
     None

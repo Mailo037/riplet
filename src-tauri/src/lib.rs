@@ -592,7 +592,7 @@ async fn install_local_runtimes(
     state: tauri::State<'_, Arc<DictationManager>>,
     cpu_only: Option<bool>,
     pair: Option<bool>,
-) -> Result<Option<[String; 2]>, String> {
+) -> Result<Option<(String, Option<String>)>, String> {
     let manager = state.inner().clone();
     {
         let mut running = manager
@@ -653,11 +653,16 @@ async fn install_local_runtimes(
                 let _ = app.emit("settings-changed", ());
             }
         }
-        let paths = [speech, download("text")?];
+        // A phone starts in Fast mode and does not need the second model for it.
+        let text = if platform::PHONE && settings.fast_mode {
+            None
+        } else {
+            Some(download("text")?)
+        };
         if cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
-        Ok(Some(paths))
+        Ok(Some((speech, text)))
     })
     .await
     .map_err(|e| e.to_string())
@@ -1930,6 +1935,11 @@ pub fn run() {
         .build(context())
         .expect("Could not start Riplet")
         .run(|app, event| {
+            // The keyboard and a download go on without the window. `platform::reopen` brings it back.
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &event {
+                api.prevent_exit();
+            }
             // A click on the icon in the Dock.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {

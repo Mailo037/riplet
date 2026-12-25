@@ -25,6 +25,13 @@ if [ "$(cat "$BUILT" 2>/dev/null)" != "$WANTED" ] || [ ! -d "$GRADLE/src/main/jn
   mkdir -p src-tauri/target
   echo "$WANTED" > "$BUILT"
 fi
+# Android ends the page when memory runs out. Without an answer it would end the keyboard, too.
+# wry puts this into its own class for the page.
+export WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION='
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        Host.window?.recreate()
+        return true
+    }'
 # Tauri's own Gradle file uses an old Android function. Only that message is left out.
 npm run tauri -- android build --ci --apk --target "$TARGET" 2>&1 | grep --line-buffered -vE \
   -e '^w: .*/tauri-[^/]*/mobile/android/build\.gradle\.kts:.* is deprecated\.' \

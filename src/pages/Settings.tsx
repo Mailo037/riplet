@@ -283,7 +283,7 @@ function Download({ downloads, model }: { downloads: ModelDownloads; model?: Mod
 
 function Models({ settings, store, downloads, save, setup, showCards }: { settings: Settings; store: SettingsStore; downloads: ModelDownloads; save: SettingsStore['save']; setup: Setup; showCards: boolean }) {
   const { engines } = store;
-  const { models, pair, enginesReady, remaining, custom, inUse } = setup;
+  const { models, complete, enginesReady, remaining, custom, inUse } = setup;
   const busy = downloads.active !== null;
   const gpu = enginesReady && [engines?.speech.backend, engines?.text.backend].some((value) => value && value !== 'CPU');
   const selected = (model: ModelOption) => settings[model.kind === 'speech' ? 'speech_model_path' : 'text_model_path'] === model.path;
@@ -339,7 +339,7 @@ function Models({ settings, store, downloads, save, setup, showCards }: { settin
       <div className="model-heading">
         <h2>{t('Local models')}</h2>
         {inUse && <span className="state"><Icon name="check" size={16} />{t('Recommended')}</span>}
-        {pair.length === 2 && !inUse && setup.stage === 'ready' && <Button disabled={busy || !downloads.listening} onClick={() => void setup.start()}>
+        {complete && !inUse && setup.stage === 'ready' && <Button disabled={busy || !downloads.listening} onClick={() => void setup.start()}>
           {t('Use recommended')}{remaining > 0 && ` · ${formatBytes(remaining)}`}
         </Button>}
       </div>

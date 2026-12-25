@@ -119,6 +119,12 @@ extern "system" fn Java_app_riplet_android_Host_beforeWindow(_: JNIEnv, _: JClas
     unsafe { ndk_context::release_android_context() };
 }
 
+/// A second window in the same program. Tauri only opens the first one by itself.
+#[no_mangle]
+extern "system" fn Java_app_riplet_android_Host_reopen(_: JNIEnv, _: JClass) {
+    std::thread::spawn(super::reopen);
+}
+
 /// Null if there is no such file.
 #[no_mangle]
 extern "system" fn Java_app_riplet_android_Host_asset<'a>(
